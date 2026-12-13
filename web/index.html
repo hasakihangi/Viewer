@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src https://media.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Viwer</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="body">
+      <aside class="sidebar">
+        <div class="brand">Viwer</div>
+        <nav class="nav" aria-label="页面">
+          <button type="button" id="navPictures" class="nav-btn active">图片</button>
+          <button type="button" id="navSongs" class="nav-btn">歌曲</button>
+          <button type="button" id="navVideos" class="nav-btn">视频</button>
+          <button type="button" id="navNotepad" class="nav-btn">Note Pad <span class="nav-badge">实验</span></button>
+        </nav>
+        <div class="side-scroll" id="sideScroll">
+          <section class="side-section" id="tagSection" aria-label="标签">
+            <div class="side-label-row">
+              <span class="side-label">标签</span>
+              <button type="button" id="addTagBtn" class="side-add-btn" title="新建标签" aria-label="新建标签">+</button>
+            </div>
+            <div id="tagItems"></div>
+          </section>
+          <section class="side-section" id="playlistList" aria-label="播放列表">
+            <div class="side-label">播放列表</div>
+            <div id="playlistItems"></div>
+          </section>
+          <section class="side-section" id="recentSection" aria-label="最近">
+            <div class="side-label">最近</div>
+            <div id="recentItems"></div>
+          </section>
+          <section class="side-section notepad-tree-section" id="notepadTreeSection" aria-label="笔记目录" hidden>
+            <div class="side-label-row">
+              <span class="side-label">笔记</span>
+              <div class="side-actions">
+                <button type="button" id="notepadNewNoteBtn" class="side-add-btn" title="新建笔记" aria-label="新建笔记">+</button>
+                <button type="button" id="notepadNewFolderBtn" class="side-add-btn" title="新建文件夹" aria-label="新建文件夹">▤</button>
+                <button type="button" id="notepadChangeRootBtn" class="side-add-btn" title="关联笔记文件夹" aria-label="关联笔记文件夹">⇄</button>
+              </div>
+            </div>
+            <div id="notepadTreeRootLabel" class="notepad-tree-root" hidden></div>
+            <div id="notepadTree" class="notepad-tree"></div>
+          </section>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="view" id="viewPictures">
+          <header class="topbar">
+            <button type="button" id="upButton" class="quiet-btn">上级</button>
+            <nav id="crumbs" class="crumbs" aria-label="路径"></nav>
+            <div id="tagFilterBar" class="tag-filter-bar" hidden>
+              <div id="tagFilterPills" class="tag-filter-pills"></div>
+              <button type="button" id="clearTagFilterBtn" class="quiet-btn">清除筛选</button>
+            </div>
+          </header>
+          <div class="scroll" id="pictureScroll">
+            <div id="pictureGrid" class="grid"></div>
+            <div id="pictureStatus" class="empty" hidden></div>
+          </div>
+          <button type="button" id="folderPrev" class="lightbox-nav edge-nav left" hidden aria-label="上一张">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M15.5 5.5 9 12l6.5 6.5-1.4 1.4L6.2 12l7.9-7.9z"/></svg>
+          </button>
+          <button type="button" id="folderNext" class="lightbox-nav edge-nav right" hidden aria-label="下一张">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="m8.5 5.5 6.5 6.5-6.5 6.5 1.4 1.4L17.8 12 9.9 4.1z"/></svg>
+          </button>
+        </section>
+
+        <section class="view" id="viewSongs" hidden>
+          <header class="topbar">
+            <div class="topbar-copy">
+              <h1 id="songsHeading">歌曲</h1>
+              <p id="songsPath"></p>
+            </div>
+            <button type="button" id="pickSongsFolder" class="quiet-btn" title="选择文件夹并建立歌曲播放列表">选择文件夹</button>
+            <button type="button" id="refreshPlaylist" class="quiet-btn" hidden title="重新扫描文件夹">刷新</button>
+            <button type="button" id="removePlaylist" class="quiet-btn" hidden title="只从 Viwer 移除，不删除文件">移除</button>
+          </header>
+          <div class="scroll" id="songsScroll">
+            <div id="dropZone" class="drop-zone hero">拖入文件夹以建立播放列表</div>
+            <div id="playlistCards" class="cards" hidden></div>
+            <p id="songsStatus" class="note" hidden></p>
+            <div id="trackWrap" hidden>
+              <div class="track track-head" aria-hidden="true">
+                <span class="idx">#</span>
+                <span>歌名</span>
+                <span>歌手</span>
+                <span class="time">时长</span>
+              </div>
+              <div id="trackRows"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="viewVideos" hidden>
+          <header class="topbar">
+            <div class="topbar-copy">
+              <h1 id="videosHeading">视频</h1>
+              <p id="videosPath"></p>
+            </div>
+            <button type="button" id="pickVideosFolder" class="quiet-btn" title="选择文件夹并建立视频播放列表">选择文件夹</button>
+            <button type="button" id="refreshVideoPlaylist" class="quiet-btn" hidden title="重新扫描文件夹">刷新</button>
+            <button type="button" id="removeVideoPlaylist" class="quiet-btn" hidden title="只从 Viwer 移除，不删除文件">移除</button>
+          </header>
+          <div class="scroll" id="videosScroll">
+            <div id="videoDropZone" class="drop-zone hero">拖入文件夹以建立播放列表</div>
+            <div id="videoCards" class="cards" hidden></div>
+            <p id="videosStatus" class="note" hidden></p>
+            <div id="videoWrap" hidden>
+              <div class="track video-track track-head" aria-hidden="true">
+                <span class="idx">#</span>
+                <span>名称</span>
+                <span class="time">时长</span>
+              </div>
+              <div id="videoRows"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="viewNotepad" hidden>
+          <header class="topbar">
+            <div class="topbar-copy">
+              <h1 id="notepadTitle" class="notepad-heading">Note Pad <span class="exp-badge">实验</span></h1>
+              <p id="notepadStatus">请选择笔记文件夹</p>
+            </div>
+            <button type="button" id="notepadPopoutBtn" class="quiet-btn" hidden title="在独立小窗中打开当前笔记">小窗打开</button>
+            <button type="button" id="notepadCopyAllBtn" class="quiet-btn" hidden title="逆序写入图片，最后写入带 picture-N 的文字">复制全部</button>
+            <button type="button" id="notepadOpenDirBtn" class="quiet-btn" hidden title="在资源管理器中打开所在目录">打开目录</button>
+            <button type="button" id="notepadClearBtn" class="quiet-btn" hidden title="清空当前笔记和图片">清空</button>
+          </header>
+          <div id="notepadSetup" class="notepad-setup" hidden>
+            <div class="notepad-setup-card">
+              <h2>关联笔记文件夹</h2>
+              <p>选择一个本地文件夹用来存放你的 <code>.txt</code> 笔记与 <code>.note</code> 图片目录。</p>
+              <button type="button" id="notepadLinkFolderBtn" class="primary-btn">选择笔记文件夹</button>
+            </div>
+          </div>
+          <div id="notepadEmptyPick" class="notepad-setup" hidden>
+            <div class="notepad-setup-card">
+              <h2>还没有打开笔记</h2>
+              <p>从左侧目录树选择一篇笔记，或新建一篇笔记开始记录。</p>
+              <button type="button" id="notepadQuickCreateBtn" class="primary-btn">新建笔记</button>
+            </div>
+          </div>
+          <div class="scroll notepad-scroll" id="notepadScroll" hidden>
+            <div class="notepad-sheet">
+              <div id="notepadEditor" class="notepad-editor is-empty" contenteditable="true" spellcheck="false" data-placeholder="输入笔记：行首 > 加空格创建标题，< 结束层级，$...$ 或 $$...$$ 写公式，Ctrl+V 粘贴图片…"></div>
+              <div id="notepadTail" class="notepad-tail" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div id="notepadToast" class="notepad-toast" hidden></div>
+        </section>
+      </main>
+      <div id="lightbox" class="lightbox" hidden>
+        <button type="button" id="lightboxPrev" class="lightbox-nav left" aria-label="上一张">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M15.5 5.5 9 12l6.5 6.5-1.4 1.4L6.2 12l7.9-7.9z"/></svg>
+        </button>
+        <img id="lightboxImage" alt="" draggable="false">
+        <button type="button" id="lightboxNext" class="lightbox-nav right" aria-label="下一张">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="m8.5 5.5 6.5 6.5-6.5 6.5 1.4 1.4L17.8 12 9.9 4.1z"/></svg>
+        </button>
+      </div>
+      <section class="view lyrics-view solid" id="viewLyrics" hidden>
+        <aside id="wordCard" class="word-card" hidden>
+          <button type="button" id="wordCardClose" class="word-card-close" aria-label="关闭">×</button>
+          <div id="wordCardBody"></div>
+        </aside>
+        <div class="lyrics-frost"></div>
+        <img id="lyricsBg" class="lyrics-bg" alt="">
+        <div id="lyricsShade" class="lyrics-shade"></div>
+        <div id="videoStage" class="video-stage" hidden>
+          <div id="videoFrame" class="video-frame"></div>
+          <div id="cueLine" class="cue-line"></div>
+        </div>
+        <div id="lyricsEmpty" class="lyrics-empty" hidden>还没有正在播放的歌曲</div>
+        <button type="button" id="stageCollapseBtn" class="stage-collapse-btn" hidden aria-label="收起" title="收起">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+        </button>
+        <div id="lyricsScroll" class="lyrics-scroll">
+          <div class="lyrics-column">
+            <header id="lyricsMeta" class="lyrics-meta"></header>
+            <div id="lyricsBody"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="bottom">
+      <div id="progress" class="progress" role="slider" aria-label="进度" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" tabindex="0">
+        <div class="progress-track"><div id="progressPlayed" class="progress-played"></div></div>
+      </div>
+      <div class="controls">
+        <button type="button" id="now" class="now">
+          <div class="cover-slot">
+            <img id="coverImg" alt="" hidden>
+            <div id="coverPh" class="cover-ph"></div>
+          </div>
+          <div class="now-copy">
+            <div id="nowTitle" class="now-title">未在播放</div>
+            <div id="nowSub" class="now-sub"></div>
+          </div>
+        </button>
+        <div class="transport">
+          <button type="button" id="prevBtn" class="icon-btn" aria-label="上一首" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 5h2v14H6zm14 0v14L9 12z"/></svg>
+          </button>
+          <button type="button" id="playBtn" class="play-btn" aria-label="播放" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button type="button" id="nextBtn" class="icon-btn" aria-label="下一首" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+          </button>
+        </div>
+        <div class="extras">
+          <button type="button" id="lyricsTrBtn" class="mode-btn" hidden title="切换原文/双语">词/译</button>
+          <button type="button" id="subReadBtn" class="mode-btn" hidden title="字幕阅读模式">阅读</button>
+          <button type="button" id="subBtn" class="mode-btn sub-btn" hidden>字幕</button>
+          <button type="button" id="modeBtn" class="mode-btn" title="播放模式">顺序循环</button>
+          <div class="volume">
+            <button type="button" id="muteBtn" class="mute-btn" aria-label="静音" title="静音">
+              <svg class="icon-sound" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-1.8-3.1v6.2A3.5 3.5 0 0 0 15.5 12z"/></svg>
+              <svg class="icon-muted" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.1.9 1.4 1.4 1.8-1.8 1.1 1.1-1.8 1.8 1.8 1.8-1.1 1.1-1.8-1.8-1.8 1.8-1.1-1.1 1.8-1.8-1.8-1.8z"/></svg>
+            </button>
+            <div class="volume-slider-wrap" id="volumeWrap">
+              <span id="volumeTip" class="volume-tip" aria-hidden="true">80%</span>
+              <input id="volume" type="range" min="0" max="100" value="80" aria-label="音量">
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+  <div id="mediaMenu" class="image-menu" hidden>
+    <button type="button" id="revealMediaBtn">在资源管理器中打开</button>
+  </div>
+  <div id="nowMenu" class="image-menu" hidden>
+    <button type="button" id="viewCoverBtn">查看封面</button>
+  </div>
+  <div id="imageMenu" class="image-menu" hidden>
+    <button type="button" id="newFolderBtn">新建文件夹</button>
+    <button type="button" id="renameFolderBtn" hidden>重命名</button>
+    <button type="button" id="revealInFolderBtn" hidden>在所在文件夹中查看</button>
+    <button type="button" id="copyImageBtn">复制</button>
+    <button type="button" id="cutImageBtn">剪切</button>
+    <button type="button" id="pasteImageBtn" hidden>粘贴</button>
+    <button type="button" id="deleteImageBtn" class="danger">删除</button>
+    <div id="imageTagMenu" class="menu-tags" hidden></div>
+  </div>
+  <div id="copyMenu" class="image-menu" hidden>
+    <button type="button" id="copyTextBtn">复制</button>
+  </div>
+  <div id="dictMenu" class="image-menu dict-menu" hidden></div>
+  <div id="subMenu" class="image-menu sub-menu" hidden></div>
+  <div id="notepadTreeMenu" class="image-menu" hidden>
+    <button type="button" id="npMenuPopout">小窗打开</button>
+    <button type="button" id="npMenuNewNote">新建笔记</button>
+    <button type="button" id="npMenuNewFolder">新建文件夹</button>
+    <button type="button" id="npMenuRename">重命名</button>
+    <button type="button" id="npMenuDelete" class="danger">删除</button>
+  </div>
+  <div id="inputModal" class="modal-backdrop" hidden>
+    <form id="inputModalForm" class="modal-card">
+      <h2 id="inputModalTitle" class="modal-title"></h2>
+      <input id="inputModalField" class="modal-input" type="text" autocomplete="off">
+      <p id="inputModalError" class="modal-error" hidden></p>
+      <div class="modal-actions">
+        <button type="button" id="inputModalCancel" class="quiet-btn">取消</button>
+        <button type="submit" id="inputModalOk" class="primary-btn">确定</button>
+      </div>
+    </form>
+  </div>
+  <div id="videoPark"><video id="screen" class="parked" preload="auto" playsinline></video></div>
+  <audio id="player" preload="auto"></audio>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

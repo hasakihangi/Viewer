@@ -1,0 +1,15 @@
+<Window x:Class="Viwer.NotepadWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Note Pad"
+        Width="520"
+        Height="640"
+        MinWidth="360"
+        MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        Background="#F4F5F7">
+    <Grid>
+        <wv2:WebView2 x:Name="Browser" />
+    </Grid>
+</Window>

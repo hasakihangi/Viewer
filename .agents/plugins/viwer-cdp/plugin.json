@@ -1,0 +1,4 @@
+{
+  "name": "viwer-cdp",
+  "description": "Attach to Viwer WebView2 via Chrome DevTools Protocol (http://127.0.0.1:27832)"
+}

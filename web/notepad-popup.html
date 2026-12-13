@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src https://media.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Note Pad</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
+</head>
+<body class="np-popup-body">
+  <div class="np-popup-app">
+    <header class="topbar np-popup-topbar">
+      <div class="topbar-copy">
+        <h1 id="popupTitle" class="notepad-heading">Note Pad</h1>
+        <p id="popupStatus">正在载入…</p>
+      </div>
+      <button type="button" id="popupTopmostBtn" class="quiet-btn" title="切换窗口置顶">置顶</button>
+      <button type="button" id="popupCopyAllBtn" class="quiet-btn" title="逆序写入图片，最后写入带 picture-N 的文字">复制全部</button>
+      <button type="button" id="popupOpenDirBtn" class="quiet-btn" title="在资源管理器中打开">目录</button>
+    </header>
+    <div class="scroll notepad-scroll np-popup-scroll">
+      <div class="notepad-sheet">
+        <div id="popupEditor" class="notepad-editor is-empty" contenteditable="true" spellcheck="false" data-placeholder="输入笔记：行首 > 加空格创建标题，< 结束层级，$...$ 或 $$...$$ 写公式，Ctrl+V 粘贴图片…"></div>
+        <div id="popupTail" class="notepad-tail" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div id="popupToast" class="notepad-toast" hidden></div>
+  </div>
+  <script type="module" src="js/notepad-popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "columnMaxWidth": "640px",
+  "paddingTop": "48px",
+  "paddingBottom": "64px",
+  "scrollAnchorRatio": 0.2,
+  "linePaddingY": "9px",
+  "lineHeight": 1.45,
+  "translationGap": "4px",
+  "textShadow": "0 1px 4px rgba(0, 0, 0, 0.32)",
+  "inactive": {
+    "color": "rgba(255, 255, 255, 0.62)",
+    "fontSize": "18px",
+    "fontWeight": 400,
+    "translationColor": "rgba(255, 255, 255, 0.56)",
+    "translationFontSize": "16px",
+    "translationFontWeight": 400
+  },
+  "current": {
+    "color": "#FFFFFF",
+    "fontSize": "18px",
+    "fontWeight": 700,
+    "translationColor": "#FFFFFF",
+    "translationFontSize": "16px",
+    "translationFontWeight": 650
+  },
+  "meta": {
+    "titleFontSize": "28px",
+    "titleColor": "#FFFFFF",
+    "artistColor": "rgba(255, 255, 255, 0.72)",
+    "albumColor": "rgba(255, 255, 255, 0.50)"
+  }
+}
