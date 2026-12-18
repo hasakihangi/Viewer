@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 export const bridge = chrome.webview.hostObjects.bridge;
 export const audio = document.getElementById('player');
 export const screen = document.getElementById('screen');
@@ -7,7 +9,6 @@ export const ui = {
   navPictures: document.getElementById('navPictures'),
   navSongs: document.getElementById('navSongs'),
   navVideos: document.getElementById('navVideos'),
-  navNotepad: document.getElementById('navNotepad'),
   tagSection: document.getElementById('tagSection'),
   addTagBtn: document.getElementById('addTagBtn'),
   tagItems: document.getElementById('tagItems'),
@@ -15,26 +16,31 @@ export const ui = {
   playlistItems: document.getElementById('playlistItems'),
   pickSongsFolder: document.getElementById('pickSongsFolder'),
   pickVideosFolder: document.getElementById('pickVideosFolder'),
-  recentSection: document.getElementById('recentSection'),
-  recentItems: document.getElementById('recentItems'),
   notepadTreeSection: document.getElementById('notepadTreeSection'),
   notepadNewNoteBtn: document.getElementById('notepadNewNoteBtn'),
   notepadNewFolderBtn: document.getElementById('notepadNewFolderBtn'),
+  notepadNewAlbumBtn: document.getElementById('notepadNewAlbumBtn'),
   notepadChangeRootBtn: document.getElementById('notepadChangeRootBtn'),
-  notepadTreeRootLabel: document.getElementById('notepadTreeRootLabel'),
+  notepadTreeTitle: document.getElementById('notepadTreeTitle'),
   notepadTree: document.getElementById('notepadTree'),
   notepadTreeMenu: document.getElementById('notepadTreeMenu'),
   npMenuPopout: document.getElementById('npMenuPopout'),
+  npMenuPin: document.getElementById('npMenuPin'),
   npMenuNewNote: document.getElementById('npMenuNewNote'),
   npMenuNewFolder: document.getElementById('npMenuNewFolder'),
+  npMenuNewAlbum: document.getElementById('npMenuNewAlbum'),
+  npMenuCopyPath: document.getElementById('npMenuCopyPath'),
+  npMenuReveal: document.getElementById('npMenuReveal'),
   npMenuRename: document.getElementById('npMenuRename'),
   npMenuDelete: document.getElementById('npMenuDelete'),
   viewPictures: document.getElementById('viewPictures'),
   upButton: document.getElementById('upButton'),
+  pickPicturesFolder: document.getElementById('pickPicturesFolder'),
   crumbs: document.getElementById('crumbs'),
   tagFilterBar: document.getElementById('tagFilterBar'),
   tagFilterPills: document.getElementById('tagFilterPills'),
   clearTagFilterBtn: document.getElementById('clearTagFilterBtn'),
+  pictureScroll: document.getElementById('pictureScroll'),
   pictureGrid: document.getElementById('pictureGrid'),
   pictureStatus: document.getElementById('pictureStatus'),
   folderPrev: document.getElementById('folderPrev'),
@@ -44,7 +50,9 @@ export const ui = {
   lightboxPrev: document.getElementById('lightboxPrev'),
   lightboxNext: document.getElementById('lightboxNext'),
   viewSongs: document.getElementById('viewSongs'),
+  songsScroll: document.getElementById('songsScroll'),
   viewVideos: document.getElementById('viewVideos'),
+  videosScroll: document.getElementById('videosScroll'),
   videosHeading: document.getElementById('videosHeading'),
   videosPath: document.getElementById('videosPath'),
   refreshVideoPlaylist: document.getElementById('refreshVideoPlaylist'),
@@ -77,6 +85,26 @@ export const ui = {
   lyricsMeta: document.getElementById('lyricsMeta'),
   lyricsBody: document.getElementById('lyricsBody'),
   now: document.getElementById('now'),
+  bottomBar: document.getElementById('bottomBar'),
+  bottomControls: document.getElementById('bottomControls'),
+  bottomLyrics: document.getElementById('bottomLyrics'),
+  bottomLyricsPlayBtn: document.getElementById('bottomLyricsPlayBtn'),
+  bottomLyricsNextBtn: document.getElementById('bottomLyricsNextBtn'),
+  bottomLyricsMain: document.getElementById('bottomLyricsMain'),
+  bottomLyricsSub: document.getElementById('bottomLyricsSub'),
+  bottomLyricsVolume: document.getElementById('bottomLyricsVolume'),
+  bottomLyricsVolumePopover: document.getElementById('bottomLyricsVolumePopover'),
+  bottomLyricsVolumeTrack: document.getElementById('bottomLyricsVolumeTrack'),
+  bottomLyricsVolumeFill: document.getElementById('bottomLyricsVolumeFill'),
+  bottomLyricsVolumeThumb: document.getElementById('bottomLyricsVolumeThumb'),
+  bottomLyricsVolumePct: document.getElementById('bottomLyricsVolumePct'),
+  bottomLyricsMuteBtn: document.getElementById('bottomLyricsMuteBtn'),
+  bottomLyricsCoverBtn: document.getElementById('bottomLyricsCoverBtn'),
+  bottomLyricsCoverImg: document.getElementById('bottomLyricsCoverImg'),
+  bottomLyricsCoverPh: document.getElementById('bottomLyricsCoverPh'),
+  bottomMenu: document.getElementById('bottomMenu'),
+  bottomModeControlsBtn: document.getElementById('bottomModeControlsBtn'),
+  bottomModeLyricsBtn: document.getElementById('bottomModeLyricsBtn'),
   progress: document.getElementById('progress'),
   progressPlayed: document.getElementById('progressPlayed'),
   coverImg: document.getElementById('coverImg'),
@@ -122,10 +150,6 @@ export const ui = {
   viewNotepad: document.getElementById('viewNotepad'),
   notepadTitle: document.getElementById('notepadTitle'),
   notepadStatus: document.getElementById('notepadStatus'),
-  notepadPopoutBtn: document.getElementById('notepadPopoutBtn'),
-  notepadCopyAllBtn: document.getElementById('notepadCopyAllBtn'),
-  notepadOpenDirBtn: document.getElementById('notepadOpenDirBtn'),
-  notepadClearBtn: document.getElementById('notepadClearBtn'),
   notepadSetup: document.getElementById('notepadSetup'),
   notepadLinkFolderBtn: document.getElementById('notepadLinkFolderBtn'),
   notepadEmptyPick: document.getElementById('notepadEmptyPick'),
@@ -140,7 +164,11 @@ export const playIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hi
 export const pauseIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
 export const folderSvg = '<svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path fill="#B9A89E" d="M3.5 7.2A2.2 2.2 0 0 1 5.7 5h3.2l1.7 1.8h7.7a2.2 2.2 0 0 1 2.2 2.2v8.3a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2V7.2z"/></svg>';
 export const modeOrder = ['sequential', 'shuffle', 'single'];
-export const modeLabels = { sequential: '顺序循环', shuffle: '随机', single: '单曲循环' };
+export function modeLabel(mode) {
+  if (mode === 'shuffle') return t('media.modeShuffle');
+  if (mode === 'single') return t('media.modeSingle');
+  return t('media.modeSequential');
+}
 
 export function emptyQueue() {
   return { kind: '', folderPath: null, tracks: [], index: -1, shuffle: [], shufflePos: 0 };
@@ -156,7 +184,11 @@ export const state = {
   lastPictureDirectory: '',
   notepadRootDirectory: '',
   notepadLastNotePath: '',
-  recentFolders: [],
+  notepadExpandedFolders: [],
+  notepadPinnedNotes: {},
+  notepadOpenTabs: [],
+  bottomBarMode: 'controls',
+  sidebarSide: 'left',
   mediaPlaylists: [],
   enabledDictionaries: [],
   dictCatalog: [],
@@ -170,6 +202,8 @@ export const state = {
   tags: [],
   tagAssignments: {},
   activeTagIds: [],
+  albumPath: '',
+  picturesDir: '',
   dir: null,
   entries: [],
   selectedIndex: -1,
@@ -221,7 +255,10 @@ export const hooks = {
   toggleStage: () => {},
   openCoverLightbox: () => {},
   exitSubtitleReading: () => {},
-  positionCueLine: () => {}
+  positionCueLine: () => {},
+  openNoteByPath: async () => {},
+  markActiveAlbumInTree: () => {},
+  syncNoteTabs: () => {}
 };
 
 let saveTimer = 0;
@@ -339,7 +376,11 @@ export function payload() {
     lastPictureDirectory: state.lastPictureDirectory,
     notepadRootDirectory: state.notepadRootDirectory,
     notepadLastNotePath: state.notepadLastNotePath,
-    recentFolders: state.recentFolders,
+    notepadExpandedFolders: state.notepadExpandedFolders,
+    notepadPinnedNotes: state.notepadPinnedNotes,
+    notepadOpenTabs: state.notepadOpenTabs,
+    bottomBarMode: state.bottomBarMode,
+    sidebarSide: state.sidebarSide,
     mediaPlaylists: state.mediaPlaylists.map((list) => ({
       name: list.name,
       folderPath: list.folderPath,
@@ -402,7 +443,26 @@ export function applySettings(settings) {
   state.lastPictureDirectory = settings.lastPictureDirectory || '';
   state.notepadRootDirectory = settings.notepadRootDirectory || '';
   state.notepadLastNotePath = settings.notepadLastNotePath || '';
-  state.recentFolders = Array.isArray(settings.recentFolders) ? settings.recentFolders.filter(Boolean).slice(0, 8) : [];
+  state.notepadExpandedFolders = Array.isArray(settings.notepadExpandedFolders)
+    ? [...new Set(settings.notepadExpandedFolders.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()))]
+    : [];
+  const rawPinned = settings.notepadPinnedNotes && typeof settings.notepadPinnedNotes === 'object' && !Array.isArray(settings.notepadPinnedNotes)
+    ? settings.notepadPinnedNotes
+    : {};
+  const cleanPinned = {};
+  for (const [k, v] of Object.entries(rawPinned)) {
+    if (typeof k === 'string' && k.trim() && Array.isArray(v)) {
+      const items = [...new Set(v.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()))];
+      if (items.length > 0) cleanPinned[k.trim()] = items;
+    }
+  }
+  state.notepadPinnedNotes = cleanPinned;
+  state.notepadOpenTabs = Array.isArray(settings.notepadOpenTabs)
+    ? [...new Set(settings.notepadOpenTabs.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()))]
+    : [];
+  state.bottomBarMode = settings.bottomBarMode === 'lyrics' ? 'lyrics' : 'controls';
+  state.sidebarSide = settings.sidebarSide === 'right' ? 'right' : 'left';
+  if (ui.app) ui.app.classList.toggle('sidebar-right', state.sidebarSide === 'right');
   state.mediaPlaylists = readMediaPlaylists(settings);
   state.enabledDictionaries = Array.isArray(settings.enabledDictionaries)
     ? [...new Set(settings.enabledDictionaries.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim()))]
@@ -436,7 +496,7 @@ export function applySettings(settings) {
   }
 
   applyVolume();
-  ui.modeBtn.textContent = modeLabels[state.playMode];
+  ui.modeBtn.textContent = modeLabel(state.playMode);
 }
 
 export function applyVolume() {
@@ -444,14 +504,22 @@ export function applyVolume() {
   audio.volume = level;
   screen.volume = level;
   const pct = Math.round(state.volume * 100);
+  const displayPct = state.muted ? 0 : pct;
   ui.volume.value = String(pct);
   if (ui.volumeTip) {
     const ratio = pct / 100;
     ui.volumeTip.textContent = pct + '%';
     ui.volumeTip.style.left = 'calc(' + (ratio * 100) + '% + ' + ((0.5 - ratio) * 16) + 'px)';
   }
-  ui.muteBtn.classList.toggle('muted', state.muted);
-  const label = state.muted ? '取消静音' : '静音';
-  ui.muteBtn.setAttribute('aria-label', label);
-  ui.muteBtn.title = label;
+  const label = state.muted ? t('media.unmute') : t('media.mute');
+  for (const btn of [ui.muteBtn, ui.bottomLyricsMuteBtn]) {
+    if (!btn) continue;
+    btn.classList.toggle('muted', state.muted);
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+  if (ui.bottomLyricsVolumeFill) ui.bottomLyricsVolumeFill.style.height = displayPct + '%';
+  if (ui.bottomLyricsVolumeThumb) ui.bottomLyricsVolumeThumb.style.bottom = displayPct + '%';
+  if (ui.bottomLyricsVolumePct) ui.bottomLyricsVolumePct.textContent = displayPct + '%';
+  if (ui.bottomLyricsVolumeTrack) ui.bottomLyricsVolumeTrack.setAttribute('aria-valuenow', String(displayPct));
 }

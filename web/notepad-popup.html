@@ -11,18 +11,18 @@
 </head>
 <body class="np-popup-body">
   <div class="np-popup-app">
-    <header class="topbar np-popup-topbar">
-      <div class="topbar-copy">
-        <h1 id="popupTitle" class="notepad-heading">Note Pad</h1>
-        <p id="popupStatus">正在载入…</p>
+    <header class="topbar notepad-topbar np-popup-topbar">
+      <div class="notepad-topbar-inner">
+        <div class="topbar-copy">
+          <input type="text" id="popupTitle" class="notepad-title-input" value="Note Pad" spellcheck="false" aria-label="笔记名称" data-i18n-aria="notepad.titleAria">
+          <p id="popupStatus" data-i18n="notepad.loading">正在载入…</p>
+        </div>
+        <button type="button" id="popupTopmostBtn" class="quiet-btn" title="切换窗口置顶" data-i18n="notepad.pin" data-i18n-title="notepad.pinTitle">置顶</button>
       </div>
-      <button type="button" id="popupTopmostBtn" class="quiet-btn" title="切换窗口置顶">置顶</button>
-      <button type="button" id="popupCopyAllBtn" class="quiet-btn" title="逆序写入图片，最后写入带 picture-N 的文字">复制全部</button>
-      <button type="button" id="popupOpenDirBtn" class="quiet-btn" title="在资源管理器中打开">目录</button>
     </header>
     <div class="scroll notepad-scroll np-popup-scroll">
       <div class="notepad-sheet">
-        <div id="popupEditor" class="notepad-editor is-empty" contenteditable="true" spellcheck="false" data-placeholder="输入笔记：行首 > 加空格创建标题，< 结束层级，$...$ 或 $$...$$ 写公式，Ctrl+V 粘贴图片…"></div>
+        <div id="popupEditor" class="notepad-editor" contenteditable="true" spellcheck="false"></div>
         <div id="popupTail" class="notepad-tail" aria-hidden="true"></div>
       </div>
     </div>

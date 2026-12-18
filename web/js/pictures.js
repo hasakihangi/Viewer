@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import {
   bridge, ui, folderSvg, state, hooks,
   samePath, normPath, baseName, esc, mediaUrl, thumbUrl, positionPopup, saveNow
@@ -32,6 +33,14 @@ export function isDraggingPicture() {
   return !!dragPaths;
 }
 
+export function getDraggedPicturePaths() {
+  return Array.isArray(dragPaths) ? [...dragPaths] : [];
+}
+
+export function clearDraggedPicturePaths() {
+  dragPaths = null;
+}
+
 export function isModalOpen() {
   return !ui.inputModal.hidden;
 }
@@ -40,13 +49,13 @@ export function isTagFiltering() {
   return state.activeTagIds.length > 0;
 }
 
-export function openInputModal({ title, value = '', placeholder = '', confirmText = '确定', onSubmit }) {
+export function openInputModal({ title, value = '', placeholder = '', confirmText, onSubmit }) {
   hooks.hideAllMenus();
   modalHandler = onSubmit;
   ui.inputModalTitle.textContent = title || '';
   ui.inputModalField.value = value;
   ui.inputModalField.placeholder = placeholder;
-  ui.inputModalOk.textContent = confirmText;
+  ui.inputModalOk.textContent = confirmText ?? t('modal.ok');
   ui.inputModalError.hidden = true;
   ui.inputModalError.textContent = '';
   ui.inputModal.hidden = false;
@@ -82,23 +91,30 @@ export async function loadTags() {
   }
 }
 
+export function isAlbumMode() {
+  return !!state.albumPath;
+}
+
 export function clearTagFilter(reopen = true) {
   if (state.activeTagIds.length === 0) return;
   state.activeTagIds = [];
   hooks.renderSidebar();
-  if (reopen && state.dir?.path) {
-    openDirectory(state.dir.path, { record: false });
+  const targetDir = state.picturesDir || state.lastPictureDirectory || state.dir?.path;
+  if (reopen && targetDir) {
+    openDirectory(targetDir, { record: false });
   }
 }
 
 export async function toggleTagFilter(tagId) {
+  state.albumPath = '';
   const idx = state.activeTagIds.indexOf(tagId);
   if (idx >= 0) state.activeTagIds.splice(idx, 1);
   else state.activeTagIds.push(tagId);
   hooks.showView('pictures');
   hooks.renderSidebar();
   if (state.activeTagIds.length === 0) {
-    if (state.dir?.path) await openDirectory(state.dir.path, { record: false });
+    const targetDir = state.picturesDir || state.lastPictureDirectory || state.dir?.path;
+    if (targetDir) await openDirectory(targetDir, { record: false });
     return;
   }
   await refreshTagFilter();
@@ -149,17 +165,17 @@ export async function refreshTagFilter(options = {}) {
 
 export function promptCreateTag() {
   openInputModal({
-    title: '新建标签',
-    placeholder: '输入标签名称',
-    confirmText: '创建',
+    title: t('tags.newTitle'),
+    placeholder: t('tags.newPlaceholder'),
+    confirmText: t('pictures.create'),
     onSubmit: async (value) => {
       let res;
       try {
         res = JSON.parse(await bridge.createTag(value));
       } catch {
-        return '创建标签失败';
+        return t('tags.createFailed');
       }
-      if (!res?.ok) return res?.error || '创建标签失败';
+      if (!res?.ok) return res?.error || t('tags.createFailed');
       applyTagState(res.state);
       return null;
     }
@@ -170,18 +186,18 @@ export function promptRenameTag(tagId) {
   const tag = state.tags.find((t) => t.id === tagId);
   if (!tag) return;
   openInputModal({
-    title: '重命名标签',
+    title: t('tags.renameTitle'),
     value: tag.name,
-    placeholder: '输入新的标签名称',
-    confirmText: '保存',
+    placeholder: t('tags.renamePlaceholder'),
+    confirmText: t('tags.save'),
     onSubmit: async (value) => {
       let res;
       try {
         res = JSON.parse(await bridge.renameTag(tagId, value));
       } catch {
-        return '重命名失败';
+        return t('tags.renameFailed');
       }
-      if (!res?.ok) return res?.error || '重命名失败';
+      if (!res?.ok) return res?.error || t('tags.renameFailed');
       applyTagState(res.state);
       if (isTagFiltering()) renderPictures();
       return null;
@@ -201,22 +217,34 @@ export async function removeTag(tagId) {
   applyTagState(res.state);
   if (wasFiltering) {
     if (state.activeTagIds.length > 0) await refreshTagFilter();
-    else if (state.dir?.path) await openDirectory(state.dir.path, { record: false });
+    else {
+      const targetDir = state.picturesDir || state.lastPictureDirectory || state.dir?.path;
+      if (targetDir) await openDirectory(targetDir, { record: false });
+    }
   }
 }
 
 function rememberDirectory(path) {
   state.lastPictureDirectory = path;
-  state.recentFolders = [path, ...state.recentFolders.filter((item) => !samePath(item, path))].slice(0, 8);
   hooks.renderSidebar();
   saveNow();
 }
 
+export async function openAlbum(albumPath, options = {}) {
+  await openDirectory(albumPath, { ...options, record: false, album: true });
+}
+
 export async function openDirectory(path, options = {}) {
-  const record = options.record !== false;
-  const fallback = options.fallback === true;
+  const album = options.album === true || (options.preserveAlbum === true && !!state.albumPath);
+  const record = album ? false : options.record !== false;
+  const fallback = album ? false : options.fallback === true;
   const reveal = options.reveal || '';
   const keep = options.lightbox === true;
+  if (album) {
+    if (options.album === true || !state.albumPath) state.albumPath = path;
+  } else {
+    state.albumPath = '';
+  }
   if (state.activeTagIds.length > 0) {
     state.activeTagIds = [];
   }
@@ -278,21 +306,27 @@ export async function openDirectory(path, options = {}) {
       closeLightbox();
     }
   }
+  if (!result.error && !album) state.picturesDir = result.path;
   if (!result.error && record) rememberDirectory(result.path);
   else hooks.renderSidebar();
 }
 
-function renderPictures() {
+export function renderPictures() {
   const filtering = isTagFiltering();
-  ui.upButton.hidden = filtering;
-  ui.crumbs.hidden = filtering;
+  const album = isAlbumMode() && !filtering;
+  const topbar = ui.viewPictures.querySelector('.topbar');
+  if (topbar) topbar.hidden = album;
+  ui.viewPictures.classList.toggle('album-mode', album);
+  ui.upButton.hidden = filtering || album;
+  if (ui.pickPicturesFolder) ui.pickPicturesFolder.hidden = filtering || album;
+  ui.crumbs.hidden = filtering || album;
   ui.tagFilterBar.hidden = !filtering;
 
   if (filtering) {
     ui.tagFilterPills.innerHTML = state.activeTagIds.map((id) => {
-      const tag = state.tags.find((t) => t.id === id);
+      const tag = state.tags.find((tg) => tg.id === id);
       if (!tag) return '';
-      return '<button type="button" class="tag-pill" data-unfilter-tag="' + esc(id) + '" title="点击移除此筛选">' + esc(tag.name) + ' <span>×</span></button>';
+      return '<button type="button" class="tag-pill" data-unfilter-tag="' + esc(id) + '" title="' + esc(t('pictures.unfilterTitle')) + '">' + esc(tag.name) + ' <span>×</span></button>';
     }).join('');
   } else {
     const crumbs = state.dir?.crumbs || [];
@@ -306,11 +340,11 @@ function renderPictures() {
 
   let status = '';
   if (filtering) {
-    if (state.entries.length === 0) status = '没有同时包含所选标签的图片';
+    if (state.entries.length === 0) status = t('pictures.emptyTagMatch');
   } else {
-    if (state.dir?.error === 'missing') status = '找不到文件夹';
-    else if (state.dir?.error) status = '无法打开这个文件夹';
-    else if (state.entries.length === 0) status = '这个文件夹里没有图片';
+    if (state.dir?.error === 'missing') status = t('pictures.missingDir');
+    else if (state.dir?.error) status = t('pictures.deniedDir');
+    else if (state.entries.length === 0) status = t('pictures.emptyDir');
   }
   ui.pictureStatus.hidden = !status;
   ui.pictureStatus.textContent = status;
@@ -322,7 +356,7 @@ function renderPictures() {
       if (entry.kind === 'dir') {
         return '<button type="button" class="tile' + selected + '" draggable="true" data-entry="' + index + '"><div class="thumb">' + folderSvg + '</div><div class="tile-name">' + esc(entry.name) + '</div></button>';
       }
-      return '<button type="button" class="tile' + selected + '" draggable="' + (!filtering ? 'true' : 'false') + '" data-entry="' + index + '"><div class="thumb"><img alt="" loading="lazy" draggable="false" src="' + esc(thumbUrl(entry.path)) + '"></div><div class="tile-name">' + esc(entry.name) + '</div></button>';
+      return '<button type="button" class="tile' + selected + '" draggable="true" data-entry="' + index + '"><div class="thumb"><img alt="" loading="lazy" draggable="false" src="' + esc(thumbUrl(entry.path)) + '"></div><div class="tile-name">' + esc(entry.name) + '</div></button>';
     }).join('');
   }
   updateFolderArrows();
@@ -413,7 +447,7 @@ export function moveSelection(rowDelta, colDelta) {
 export function activateSelection() {
   const entry = state.entries[state.selectedIndex];
   if (!entry || state.lightbox) return;
-  if (entry.kind === 'dir') openDirectory(entry.path);
+  if (entry.kind === 'dir') openDirectory(entry.path, { preserveAlbum: true });
   else openLightbox();
 }
 
@@ -498,7 +532,7 @@ export function openCoverLightbox(path) {
   ui.lightbox.hidden = false;
   resetLightboxZoom();
   ui.lightboxImage.src = mediaUrl(path);
-  ui.lightboxImage.alt = '封面';
+  ui.lightboxImage.alt = t('pictures.coverAlt');
   updateFolderArrows();
 }
 
@@ -525,7 +559,7 @@ export function closeLightbox() {
 }
 
 export function updateFolderArrows() {
-  const show = !isTagFiltering() && !!state.dir && !state.dir.error && imagePositions().length === 0 && !state.lightbox && state.view === 'pictures';
+  const show = !isTagFiltering() && !isAlbumMode() && !!state.dir && !state.dir.error && imagePositions().length === 0 && !state.lightbox && state.view === 'pictures';
   ui.folderPrev.hidden = !show;
   ui.folderNext.hidden = !show;
 }
@@ -534,13 +568,14 @@ async function refreshEdges() {
   const token = ++edgeToken;
   if (state.lightboxMode === 'cover') return;
   const filtering = isTagFiltering();
+  const album = isAlbumMode();
   const dir = state.dir?.path || '';
   const images = imagePositions();
   const pos = state.lightbox ? images.indexOf(state.selectedIndex) : -1;
   let canPrev = pos > 0;
   let canNext = pos >= 0 && pos < images.length - 1;
-  const atEdge = !filtering && state.lightbox && (!canPrev || !canNext);
-  const emptyFolder = !filtering && !state.lightbox && images.length === 0 && !!state.dir && !state.dir.error;
+  const atEdge = !filtering && !album && state.lightbox && (!canPrev || !canNext);
+  const emptyFolder = !filtering && !album && !state.lightbox && images.length === 0 && !!state.dir && !state.dir.error;
   if (dir && !state.dir?.error && (atEdge || emptyFolder)) {
     const tasks = [];
     if (!canPrev) tasks.push(probeNeighbor(dir, -1).then((ok) => { canPrev = ok; }));
@@ -578,7 +613,7 @@ export async function stepLightbox(delta) {
         return;
       }
     }
-    if (isTagFiltering() || !state.dir?.path || state.dir.error) return;
+    if (isTagFiltering() || isAlbumMode() || !state.dir?.path || state.dir.error) return;
     const dir = state.dir.path;
     let neighbor = null;
     try {
@@ -645,7 +680,6 @@ async function deleteImageFiles(paths) {
     state.lyricsBgReady = false;
     resolveLyricsBackground();
   }
-  state.recentFolders = state.recentFolders.filter((folder) => !removedPath(folder, doomed));
   if (isTagFiltering()) {
     await refreshTagFilter({
       reveal: followEntry?.kind === 'image' ? follow : '',
@@ -686,7 +720,7 @@ function renderImageTagMenu() {
     ui.imageTagMenu.innerHTML = '';
     return;
   }
-  const rows = ['<div class="menu-sep"></div><div class="menu-label">标签</div>'];
+  const rows = ['<div class="menu-sep"></div><div class="menu-label">' + esc(t('pictures.menuTags')) + '</div>'];
   for (const tag of state.tags) {
     let hit = 0;
     for (const p of imagePaths) {
@@ -742,19 +776,20 @@ function createMenuFolder() {
   hideImageMenu();
   if (!folder) return;
   openInputModal({
-    title: '新建文件夹',
-    placeholder: '输入文件夹名称',
-    confirmText: '创建',
+    title: t('pictures.newFolderTitle'),
+    placeholder: t('pictures.newFolderPlaceholder'),
+    confirmText: t('pictures.create'),
     onSubmit: async (value) => {
       let result = null;
       try {
         result = JSON.parse(await bridge.createFolder(folder, value));
       } catch {
-        return '无法创建文件夹';
+        return t('pictures.createFolderFailed');
       }
-      if (!result?.ok) return result?.error || '无法创建文件夹';
+      if (!result?.ok) return result?.error || t('pictures.createFolderFailed');
       await openDirectory(folder, {
         record: false,
+        preserveAlbum: true,
         lightbox: false,
         pickPaths: Array.isArray(result.paths) ? result.paths : []
       });
@@ -770,32 +805,24 @@ function renameMenuFolder() {
   const oldPath = entry.path;
   const currentDir = state.dir?.path || '';
   openInputModal({
-    title: '重命名文件夹',
+    title: t('pictures.renameFolderTitle'),
     value: entry.name,
-    placeholder: '输入新的文件夹名称',
-    confirmText: '重命名',
+    placeholder: t('pictures.renameFolderPlaceholder'),
+    confirmText: t('sidebar.rename'),
     onSubmit: async (value) => {
       let result = null;
       try {
         result = JSON.parse(await bridge.renameFolder(oldPath, value));
       } catch {
-        return '重命名失败';
+        return t('tags.renameFailed');
       }
-      if (!result?.ok) return result?.error || '重命名失败';
-      const newPath = result.path;
-      const oldPrefix = normPath(oldPath);
-      state.recentFolders = state.recentFolders.map((item) => {
-        if (samePath(item, oldPath)) return newPath;
-        if (pathInside(oldPath, item)) {
-          return newPath + item.slice(oldPrefix.length);
-        }
-        return item;
-      });
+      if (!result?.ok) return result?.error || t('tags.renameFailed');
       await loadTags();
       saveNow();
       if (currentDir) {
         await openDirectory(currentDir, {
           record: false,
+          preserveAlbum: true,
           lightbox: false,
           pickPaths: [newPath]
         });
@@ -861,6 +888,7 @@ async function moveDropped(directory, paths) {
   }
   await openDirectory(state.dir.path, {
     record: false,
+    preserveAlbum: true,
     reveal: followEntry?.kind === 'image' ? follow : '',
     lightbox: inLightbox && followEntry?.kind === 'image',
     pickPaths: follow ? [follow] : []
@@ -902,6 +930,7 @@ async function pasteMenuImages() {
   }
   await openDirectory(folder, {
     record: false,
+    preserveAlbum: true,
     lightbox: keepLightbox,
     pickPaths: Array.isArray(result.paths) ? result.paths : []
   });
@@ -913,12 +942,21 @@ export async function goParent() {
     return;
   }
   if (!state.dir?.path || state.dir.isRoot) return;
+  if (isAlbumMode() && samePath(state.dir.path, state.albumPath)) return;
   const parent = await bridge.getParent(state.dir.path);
-  if (parent) await openDirectory(parent);
+  if (parent) await openDirectory(parent, { preserveAlbum: true });
 }
 
 export function bindPictureEvents() {
   ui.upButton.addEventListener('click', () => goParent());
+  ui.pickPicturesFolder?.addEventListener('click', async () => {
+    try {
+      const folder = await bridge.pickSingleFolder(t('pictures.pickFolderTitle'));
+      if (folder) await openDirectory(folder);
+    } catch {
+      // Ignore canceled or failed folder picker calls.
+    }
+  });
   ui.crumbs.addEventListener('click', (event) => {
     const button = event.target.closest('[data-crumb]');
     if (!button || !state.dir?.crumbs) return;
@@ -964,7 +1002,7 @@ export function bindPictureEvents() {
     try {
       error = await modalHandler(value);
     } catch {
-      error = '操作失败';
+      error = t('pictures.actionFailed');
     } finally {
       ui.inputModalOk.disabled = false;
     }
@@ -977,11 +1015,32 @@ export function bindPictureEvents() {
     closeInputModal();
   });
 
-  ui.pictureGrid.addEventListener('dragstart', (event) => {
-    if (isTagFiltering()) {
+  ui.tagItems.addEventListener('dragstart', (event) => {
+    const btn = event.target instanceof Element ? event.target.closest('[data-tag-filter]') : null;
+    if (!btn) {
       event.preventDefault();
       return;
     }
+    const tagId = btn.dataset.tagFilter;
+    const paths = [];
+    for (const [imgPath, ids] of Object.entries(state.tagAssignments || {})) {
+      if (Array.isArray(ids) && ids.includes(tagId)) paths.push(imgPath);
+    }
+    if (paths.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    dragPaths = paths;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    }
+  });
+  ui.tagItems.addEventListener('dragend', () => {
+    dragPaths = null;
+  });
+
+  ui.pictureGrid.addEventListener('dragstart', (event) => {
     const tile = event.target instanceof Element ? event.target.closest('[data-entry]') : null;
     if (!tile) {
       event.preventDefault();
@@ -995,7 +1054,7 @@ export function bindPictureEvents() {
     }
     dragPaths = state.picked.includes(index) ? pickedPaths() : [entry.path];
     if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.effectAllowed = isTagFiltering() ? 'copy' : 'copyMove';
       event.dataTransfer.setData('text/plain', dragPaths.join('\n'));
     }
   });
@@ -1061,7 +1120,7 @@ export function bindPictureEvents() {
     const entry = state.entries[index];
     if (!entry) return;
     if (entry.kind === 'dir') {
-      openDirectory(entry.path);
+      openDirectory(entry.path, { preserveAlbum: true });
       return;
     }
     selectEntry(index, true);

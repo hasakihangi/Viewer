@@ -49,6 +49,8 @@ public sealed class FileBridge
 
     public Task<string> moveInto(string json) => ImageClipboard.MoveInto(json);
 
+    public Task<string> copyInto(string json) => ImageClipboard.CopyInto(json);
+
     public Task<string> getParent(string path) => Task.Run(() =>
     {
         try
@@ -114,8 +116,26 @@ public sealed class FileBridge
     {
         try
         {
-            var ids = JsonSerializer.Deserialize<List<string>>(json ?? "[]") ?? [];
+            List<string> ids;
+            bool persist = true;
+            using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json))
+            {
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    ids = doc.RootElement.TryGetProperty("ids", out var idsEl) && idsEl.ValueKind == JsonValueKind.Array
+                        ? idsEl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
+                        : [];
+                    if (doc.RootElement.TryGetProperty("persist", out var persistEl) && persistEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        persist = persistEl.GetBoolean();
+                }
+                else
+                {
+                    ids = JsonSerializer.Deserialize<List<string>>(json ?? "[]") ?? [];
+                }
+            }
             var state = DictionaryService.SetEnabled(ids);
+            if (persist)
+                SettingsStore.SaveEnabledDictionaries(state.Enabled);
             return Json(new { ready = state.Ready, enabled = state.Enabled });
         }
         catch (Exception ex)
@@ -146,7 +166,7 @@ public sealed class FileBridge
             {
                 var dialog = new Microsoft.Win32.OpenFolderDialog
                 {
-                    Title = "选择文件夹",
+                    Title = Localizer.T("dialog.pickFolder"),
                     Multiselect = true
                 };
                 var owner = System.Windows.Application.Current?.MainWindow;
@@ -188,7 +208,7 @@ public sealed class FileBridge
             {
                 var dialog = new Microsoft.Win32.OpenFolderDialog
                 {
-                    Title = string.IsNullOrWhiteSpace(title) ? "选择文件夹" : title,
+                    Title = string.IsNullOrWhiteSpace(title) ? Localizer.T("dialog.pickFolder") : title,
                     Multiselect = false
                 };
                 var owner = System.Windows.Application.Current?.MainWindow;
@@ -266,7 +286,78 @@ public sealed class FileBridge
         return "ok";
     });
 
+    public Task<string> getStrings() => Task.Run(() => Json(new
+    {
+        lang = Localizer.Current,
+        strings = Localizer.Snapshot()
+    }));
+
+    public Task<string> setLanguage(string lang) => Task.Run(() =>
+    {
+        var target = Localizer.Languages.Contains(lang, StringComparer.Ordinal) ? lang : "zh-CN";
+        SettingsStore.SaveLanguage(target);
+        Localizer.Load(target);
+        return Json(new { ok = true, lang = Localizer.Current });
+    });
+
+    public Task<string> pickIconImage()
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null)
+            return Task.FromResult("");
+
+        return dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = Localizer.T("dialog.pickIcon"),
+                    Filter = Localizer.T("dialog.iconFilter"),
+                    Multiselect = false
+                };
+                var owner = System.Windows.Application.Current?.MainWindow;
+                var ok = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+                if (ok != true || string.IsNullOrWhiteSpace(dialog.FileName))
+                    return "";
+                return File.Exists(dialog.FileName) ? Path.GetFullPath(dialog.FileName) : "";
+            }
+            catch
+            {
+                return "";
+            }
+        }).Task;
+    }
+
+    public Task<string> getAppIconInfo() => Task.Run(AppIcon.GetInfoJson);
+
+    public Task<string> setAppIcon(string path, double x, double y, double size, int rotation)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null)
+            return Task.FromResult(Json(new { ok = false }));
+
+        return dispatcher.InvokeAsync(() => AppIcon.SaveCropped(path, x, y, size, rotation)).Task;
+    }
+
+    public Task<string> resetAppIcon()
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null)
+            return Task.FromResult(Json(new { ok = false }));
+
+        return dispatcher.InvokeAsync(AppIcon.Reset).Task;
+    }
+
+    public Task<string> listThemes() => Task.Run(ThemeStore.ListThemesJson);
+
+    public Task<string> setTheme(string id) => Task.Run(() => ThemeStore.SetTheme(id));
+
+    public Task<string> getKeybindings() => Task.Run(KeybindingsStore.LoadJson);
+
     public Task<string> notepadListTree(string rootDir, string folderPath) => Task.Run(() => NotepadStore.ListTreeNode(rootDir, folderPath));
+
+    public Task<string> notepadListAllNotes(string rootDir) => Task.Run(() => NotepadStore.ListAllNotes(rootDir));
 
     public Task<string> notepadLoadNote(string rootDir, string notePath) => Task.Run(() => NotepadStore.LoadNoteJson(rootDir, notePath));
 
@@ -276,7 +367,11 @@ public sealed class FileBridge
 
     public Task<string> notepadCreateFolder(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateFolder(rootDir, parentDir, name));
 
+    public Task<string> notepadCreateAlbum(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateAlbum(rootDir, parentDir, name));
+
     public Task<string> notepadRenameItem(string rootDir, string targetPath, string newName) => Task.Run(() => NotepadStore.RenameItem(rootDir, targetPath, newName));
+
+    public Task<string> notepadMoveItem(string rootDir, string sourcePath, string destFolderPath) => Task.Run(() => NotepadStore.MoveItem(rootDir, sourcePath, destFolderPath));
 
     public Task<string> notepadDeleteItem(string rootDir, string targetPath) => Task.Run(() => NotepadStore.DeleteItem(rootDir, targetPath));
 
@@ -284,13 +379,25 @@ public sealed class FileBridge
 
     public Task<string> notepadOpenFolder(string rootDir, string notePath) => Task.Run(() => NotepadStore.OpenNoteFolder(rootDir, notePath));
 
+    public Task<string> notepadGetCopyPath(string rootDir, string targetPath) => Task.Run(() => NotepadStore.GetCopyPath(rootDir, targetPath));
+
     public Task<string> notepadPasteImage(string rootDir, string notePath) => NotepadStore.PasteImage(rootDir, notePath);
+
+    public Task<string> notepadLoadImageAnnotations(string rootDir, string notePath, string fileOrPath) =>
+        Task.Run(() => NotepadStore.LoadImageAnnotations(rootDir, notePath, fileOrPath));
+
+    public Task<string> notepadSaveImageAnnotations(string rootDir, string notePath, string fileOrPath, string dataJson) =>
+        Task.Run(() => NotepadStore.SaveImageAnnotations(rootDir, notePath, fileOrPath, dataJson));
 
     public Task<string> notepadSaveImageData(string rootDir, string notePath, string base64) => Task.Run(() => NotepadStore.SaveImageData(rootDir, notePath, base64));
 
     public Task<string> notepadCopyImage(string rootDir, string notePath, string fileOrPath) => NotepadStore.CopyImage(rootDir, notePath, fileOrPath);
 
     public Task<string> notepadCopyMixed(string json) => NotepadStore.CopyMixed(json);
+
+    public Task<string> notepadSetInternalClipboard(string json) => Task.Run(() => NotepadStore.SetInternalClipboard(json));
+
+    public Task<string> notepadPasteInternalClipboard(string rootDir, string notePath) => Task.Run(() => NotepadStore.PasteInternalClipboard(rootDir, notePath));
 
     public Task<string> notepadOpenPopup(string rootDir, string notePath)
     {

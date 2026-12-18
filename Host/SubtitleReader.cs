@@ -82,7 +82,7 @@ internal static class SubtitleReader
         tracks.Add(new SubtitleTrack
         {
             Key = source,
-            Label = "外挂 · " + name,
+            Label = Localizer.T("media.externalSubPrefix", ("name", name)),
             Language = "",
             Source = source,
             Chinese = false,
@@ -104,7 +104,7 @@ internal static class SubtitleReader
             {
                 track.Key = "e" + tracks.Count.ToString();
                 if (string.IsNullOrWhiteSpace(track.Label))
-                    track.Label = string.IsNullOrWhiteSpace(track.Language) ? "内嵌 " + (tracks.Count + 1) : track.Language;
+                    track.Label = string.IsNullOrWhiteSpace(track.Language) ? Localizer.T("media.embeddedSubPrefix", ("n", tracks.Count + 1)) : track.Language;
                 track.Chinese = IsChinese(track.Language, track.Label);
                 tracks.Add(track);
             }

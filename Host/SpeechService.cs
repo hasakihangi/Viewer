@@ -59,6 +59,7 @@ internal static class SpeechService
             if (_synth != null)
                 _synth.Voice = match;
         }
+        SettingsStore.SaveSpeechVoiceId(_selectedId);
         return new { ok = true, selectedId = _selectedId };
     }
 
@@ -152,13 +153,18 @@ internal static class SpeechService
 
                 if (_voices.Length == 0)
                 {
-                    _warning = "未检测到可用的系统日语语音，请在 Windows「设置 → 时间和语言 → 语言和区域 → 日语」安装语音。";
+                    _warning = Localizer.T("lyrics.speechMissingWarning");
                     _selectedId = "";
                 }
                 else
                 {
-                    _selectedId = _voices[0].Id;
-                    _synth.Voice = _voices[0];
+                    var savedId = SettingsStore.ReadSpeechVoiceId();
+                    var preferred = !string.IsNullOrWhiteSpace(savedId)
+                        ? Array.Find(_voices, v => string.Equals(v.Id, savedId, StringComparison.Ordinal))
+                        : null;
+                    var initial = preferred ?? _voices[0];
+                    _selectedId = initial.Id;
+                    _synth.Voice = initial;
                     _warning = null;
                 }
             }
@@ -166,7 +172,7 @@ internal static class SpeechService
             {
                 _voices = [];
                 _selectedId = "";
-                _warning = $"无法初始化日语语音：{ex.Message}";
+                _warning = Localizer.T("lyrics.speechInitError", ("error", ex.Message));
                 _synth?.Dispose();
                 _synth = null;
             }

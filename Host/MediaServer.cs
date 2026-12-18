@@ -198,9 +198,29 @@ internal static class MediaServer
             end = start;
 
         var count = end - start;
-        Stream body = method.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || count == 0
-            ? new MemoryStream()
-            : new SubrangeStream(path, start, count);
+        Stream body;
+        if (method.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || count == 0)
+        {
+            body = new MemoryStream();
+        }
+        else if (PathUtil.IsImage(path) && !hasRange && count <= 32 * 1024 * 1024)
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buffer = new byte[count];
+            var totalRead = 0;
+            while (totalRead < buffer.Length)
+            {
+                var n = fs.Read(buffer, totalRead, buffer.Length - totalRead);
+                if (n <= 0)
+                    break;
+                totalRead += n;
+            }
+            body = new MemoryStream(buffer, 0, totalRead, writable: false);
+        }
+        else
+        {
+            body = new SubrangeStream(path, start, count);
+        }
 
         var wholeFile = start == 0 && end == length && !capped;
         var status = wholeFile ? 200 : 206;

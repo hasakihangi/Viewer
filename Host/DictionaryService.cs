@@ -84,9 +84,9 @@ internal static class DictionaryService
             {
                 var dialog = new Microsoft.Win32.OpenFileDialog
                 {
-                    Title = "导入词典",
+                    Title = Localizer.T("lyrics.dictImportTitle"),
                     Multiselect = true,
-                    Filter = "词典文件 (*.zip;*.json;*.db)|*.zip;*.json;*.db|所有文件 (*.*)|*.*"
+                    Filter = Localizer.T("lyrics.dictImportFilter")
                 };
                 var owner = Application.Current?.MainWindow;
                 var ok = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();

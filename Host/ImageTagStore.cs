@@ -50,15 +50,15 @@ internal static class ImageTagStore
     {
         var clean = (name ?? "").Trim();
         if (clean.Length == 0)
-            return Json(new { ok = false, error = "标签名不能为空" });
+            return Json(new { ok = false, error = Localizer.T("tags.errEmpty") });
         if (clean.Length > 40)
-            return Json(new { ok = false, error = "标签名不能超过 40 个字符" });
+            return Json(new { ok = false, error = Localizer.T("tags.errTooLong") });
 
         lock (Gate)
         {
             var data = EnsureLoaded();
             if (data.Tags.Any(t => string.Equals(t.Name, clean, StringComparison.OrdinalIgnoreCase)))
-                return Json(new { ok = false, error = "已存在同名标签" });
+                return Json(new { ok = false, error = Localizer.T("tags.errExists") });
 
             var tag = new ImageTagDef
             {
@@ -75,18 +75,18 @@ internal static class ImageTagStore
     {
         var clean = (newName ?? "").Trim();
         if (clean.Length == 0)
-            return Json(new { ok = false, error = "标签名不能为空" });
+            return Json(new { ok = false, error = Localizer.T("tags.errEmpty") });
         if (clean.Length > 40)
-            return Json(new { ok = false, error = "标签名不能超过 40 个字符" });
+            return Json(new { ok = false, error = Localizer.T("tags.errTooLong") });
 
         lock (Gate)
         {
             var data = EnsureLoaded();
             var tag = data.Tags.FirstOrDefault(t => t.Id == id);
             if (tag == null)
-                return Json(new { ok = false, error = "找不到该标签" });
+                return Json(new { ok = false, error = Localizer.T("tags.errNotFound") });
             if (data.Tags.Any(t => t.Id != id && string.Equals(t.Name, clean, StringComparison.OrdinalIgnoreCase)))
-                return Json(new { ok = false, error = "已存在同名标签" });
+                return Json(new { ok = false, error = Localizer.T("tags.errExists") });
 
             tag.Name = clean;
             Write(data);
@@ -101,7 +101,7 @@ internal static class ImageTagStore
             var data = EnsureLoaded();
             var removed = data.Tags.RemoveAll(t => t.Id == id);
             if (removed == 0)
-                return Json(new { ok = false, error = "找不到该标签" });
+                return Json(new { ok = false, error = Localizer.T("tags.errNotFound") });
 
             for (var i = data.Items.Count - 1; i >= 0; i--)
             {

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Windows;
 
 namespace Viwer.Host;
@@ -10,7 +11,8 @@ internal static class SettingsStore
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
 
     public static string FilePath => AppPaths.SettingsFile;
@@ -159,6 +161,155 @@ internal static class SettingsStore
 
         if (incoming.ContainsKey("notepadLastNotePath"))
             root["notepadLastNotePath"] = ReadString(incoming, "notepadLastNotePath") ?? "";
+
+        if (incoming["notepadExpandedFolders"] is JsonArray expandedFolders)
+            root["notepadExpandedFolders"] = CleanStringList(expandedFolders, 500);
+
+        if (incoming["notepadPinnedNotes"] is JsonObject pinnedNotes)
+            root["notepadPinnedNotes"] = CleanPinnedNotes(pinnedNotes);
+
+        if (incoming["notepadOpenTabs"] is JsonArray openTabs)
+            root["notepadOpenTabs"] = CleanStringList(openTabs, 100);
+
+        var bottomBarMode = ReadString(incoming, "bottomBarMode");
+        if (bottomBarMode is "controls" or "lyrics")
+            root["bottomBarMode"] = bottomBarMode;
+
+        var lang = ReadString(incoming, "language");
+        if (lang != null && Localizer.Languages.Contains(lang, StringComparer.Ordinal))
+            root["language"] = lang;
+
+        var theme = ReadString(incoming, "theme");
+        if (!string.IsNullOrWhiteSpace(theme))
+            root["theme"] = theme.Trim();
+
+        var sidebarSide = ReadString(incoming, "sidebarSide");
+        if (sidebarSide is "left" or "right")
+            root["sidebarSide"] = sidebarSide;
+    }
+
+    public static string ReadTheme()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            var theme = root != null ? ReadString(root, "theme") : null;
+            return string.IsNullOrWhiteSpace(theme) ? "light" : theme.Trim();
+        }
+    }
+
+    public static void SaveTheme(string themeId)
+    {
+        if (string.IsNullOrWhiteSpace(themeId))
+            return;
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["theme"] = themeId.Trim();
+            Write(root);
+        }
+    }
+
+    public static string ReadSidebarSide()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            var side = root != null ? ReadString(root, "sidebarSide") : null;
+            return side == "right" ? "right" : "left";
+        }
+    }
+
+    public static void SaveSidebarSide(string side)
+    {
+        var normalized = side == "right" ? "right" : "left";
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["sidebarSide"] = normalized;
+            Write(root);
+        }
+    }
+
+    public static string ReadLanguage()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            var lang = root != null ? ReadString(root, "language") : null;
+            return lang != null && Localizer.Languages.Contains(lang, StringComparer.Ordinal) ? lang : "zh-CN";
+        }
+    }
+
+    public static void SaveLanguage(string lang)
+    {
+        if (!Localizer.Languages.Contains(lang, StringComparer.Ordinal))
+            return;
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["language"] = lang;
+            Write(root);
+        }
+    }
+
+    public static List<string> ReadEnabledDictionaries()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            var list = new List<string>();
+            if (root?["enabledDictionaries"] is not JsonArray arr)
+                return list;
+            foreach (var item in CleanIds(arr))
+            {
+                if (item != null)
+                {
+                    try { list.Add(item.GetValue<string>()); }
+                    catch { }
+                }
+            }
+            return list;
+        }
+    }
+
+    public static void SaveEnabledDictionaries(IEnumerable<string> ids)
+    {
+        var arr = new JsonArray();
+        if (ids != null)
+        {
+            foreach (var id in ids)
+            {
+                if (!string.IsNullOrWhiteSpace(id))
+                    arr.Add(id.Trim());
+            }
+        }
+        var cleaned = CleanIds(arr);
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["enabledDictionaries"] = cleaned;
+            Write(root);
+        }
+    }
+
+    public static string ReadSpeechVoiceId()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            return (root != null ? ReadString(root, "speechVoiceId") : null) ?? "";
+        }
+    }
+
+    public static void SaveSpeechVoiceId(string id)
+    {
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["speechVoiceId"] = id ?? "";
+            Write(root);
+        }
     }
 
     private static JsonArray CleanFolders(JsonArray recent)
@@ -213,18 +364,42 @@ internal static class SettingsStore
 
     private static JsonArray CleanIds(JsonArray ids)
     {
+        return CleanStringList(ids, 32);
+    }
+
+    private static JsonArray CleanStringList(JsonArray items, int maxCount)
+    {
         var result = new JsonArray();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in ids)
+        foreach (var item in items)
         {
-            string? id;
-            try { id = item?.GetValue<string>(); }
-            catch { id = null; }
-            if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
+            string? val;
+            try { val = item?.GetValue<string>(); }
+            catch { val = null; }
+            if (string.IsNullOrWhiteSpace(val))
                 continue;
-            result.Add(id.Trim());
-            if (result.Count >= 32)
+            var trimmed = val.Trim();
+            if (!seen.Add(trimmed))
+                continue;
+            result.Add(trimmed);
+            if (result.Count >= maxCount)
                 break;
+        }
+        return result;
+    }
+
+    private static JsonObject CleanPinnedNotes(JsonObject map)
+    {
+        var result = new JsonObject();
+        foreach (var kv in map)
+        {
+            if (result.Count >= 500)
+                break;
+            if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value is not JsonArray arr)
+                continue;
+            var cleaned = CleanStringList(arr, 200);
+            if (cleaned.Count > 0)
+                result[kv.Key.Trim()] = cleaned;
         }
         return result;
     }

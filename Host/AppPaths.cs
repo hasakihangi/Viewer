@@ -12,6 +12,18 @@ internal static class AppPaths
 
     public static string SettingsFile => Path.Combine(RoamingRoot, "settings.json");
 
+    public static string AppIconFile => Path.Combine(RoamingRoot, "app-icon.png");
+
+    public static string AppIconMetaFile => Path.Combine(RoamingRoot, "app-icon-meta.json");
+
+    public static string ThemesDir => Path.Combine(RoamingRoot, "themes");
+
+    public static string BundledThemesDir => Path.Combine(AppContext.BaseDirectory, "web", "config", "themes");
+
+    public static string KeybindingsFile => Path.Combine(RoamingRoot, "keybindings.json");
+
+    public static string BundledKeybindingsFile => Path.Combine(AppContext.BaseDirectory, "web", "config", "keybindings.json");
+
     public static string TagsFile => Path.Combine(RoamingRoot, "tags.json");
 
     public static string NotepadDir => Path.Combine(RoamingRoot, "notepad");

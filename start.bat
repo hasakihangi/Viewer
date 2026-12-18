@@ -1,5 +1,18 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
+
+tasklist /fi "imagename eq Viwer.exe" 2>nul | find /i "Viwer.exe" >nul
+if not errorlevel 1 (
+  taskkill /im Viwer.exe >nul 2>&1
+  ping -n 2 127.0.0.1 >nul
+  tasklist /fi "imagename eq Viwer.exe" 2>nul | find /i "Viwer.exe" >nul
+  if not errorlevel 1 (
+    taskkill /f /im Viwer.exe >nul 2>&1
+    ping -n 2 127.0.0.1 >nul
+  )
+)
+
 dotnet build "%~dp0Viwer.csproj" -c Debug -nologo -v q
 if errorlevel 1 (
   if not exist "%~dp0bin\Debug\net8.0-windows10.0.19041.0\Viwer.exe" (

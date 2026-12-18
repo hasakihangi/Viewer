@@ -1,5 +1,6 @@
+import { t } from './i18n.js';
 import {
-  bridge, ui, audio, screen, playIcon, pauseIcon, modeOrder, modeLabels,
+  bridge, ui, audio, screen, playIcon, pauseIcon, modeOrder, modeLabel,
   state, hooks, emptyQueue, activeMedia, currentTrack, videoPictureOpen,
   fileTitle, relativeDir, samePath, baseName, esc, mediaUrl, formatClock, formatDuration, pageView,
   positionPopup, scheduleSave, saveNow, applyVolume
@@ -57,7 +58,7 @@ export async function openPlaylist(folderPath) {
   const known = playlistByPath(folderPath);
   ui.songsHeading.textContent = known?.name || baseName(folderPath);
   ui.songsPath.hidden = false;
-  ui.songsPath.textContent = '正在扫描…';
+  ui.songsPath.textContent = t('media.scanning');
   ui.refreshPlaylist.hidden = false;
   ui.removePlaylist.hidden = false;
   ui.playlistCards.hidden = true;
@@ -94,7 +95,7 @@ export async function openPlaylist(folderPath) {
 export function renderSongs() {
   const open = !!state.openFolder;
   const playlist = open ? playlistByPath(state.openFolder) : null;
-  ui.songsHeading.textContent = open ? (playlist?.name || baseName(state.openFolder)) : '歌曲';
+  ui.songsHeading.textContent = open ? (playlist?.name || baseName(state.openFolder)) : t('nav.songs');
   ui.songsPath.hidden = !open;
   ui.songsPath.textContent = open ? (state.listingFolder || state.openFolder || '') : '';
   ui.refreshPlaylist.hidden = !open;
@@ -118,13 +119,13 @@ export function renderSongs() {
   ui.trackWrap.hidden = !showTracks;
   if (open && state.listingMissing) {
     ui.songsStatus.hidden = false;
-    ui.songsStatus.textContent = '找不到文件夹';
+    ui.songsStatus.textContent = t('pictures.missingDir');
   } else if (open && state.listingDenied) {
     ui.songsStatus.hidden = false;
-    ui.songsStatus.textContent = '无法打开这个文件夹';
+    ui.songsStatus.textContent = t('pictures.deniedDir');
   } else if (open && state.listingTracks.length === 0) {
     ui.songsStatus.hidden = false;
-    ui.songsStatus.textContent = '这个文件夹里没有歌曲';
+    ui.songsStatus.textContent = t('media.noSongs');
   } else {
     ui.songsStatus.hidden = true;
     ui.songsStatus.textContent = '';
@@ -226,7 +227,7 @@ export async function openVideoPlaylist(folderPath) {
   const known = videoPlaylistByPath(folderPath);
   ui.videosHeading.textContent = known?.name || baseName(folderPath);
   ui.videosPath.hidden = false;
-  ui.videosPath.textContent = '正在扫描…';
+  ui.videosPath.textContent = t('media.scanning');
   ui.refreshVideoPlaylist.hidden = false;
   ui.removeVideoPlaylist.hidden = false;
   ui.videoCards.hidden = true;
@@ -263,7 +264,7 @@ export async function openVideoPlaylist(folderPath) {
 export function renderVideos() {
   const open = !!state.videoOpenFolder;
   const playlist = open ? videoPlaylistByPath(state.videoOpenFolder) : null;
-  ui.videosHeading.textContent = open ? (playlist?.name || baseName(state.videoOpenFolder)) : '视频';
+  ui.videosHeading.textContent = open ? (playlist?.name || baseName(state.videoOpenFolder)) : t('nav.videos');
   ui.videosPath.hidden = !open;
   ui.videosPath.textContent = open ? (state.videoListingFolder || state.videoOpenFolder || '') : '';
   ui.refreshVideoPlaylist.hidden = !open;
@@ -287,13 +288,13 @@ export function renderVideos() {
   ui.videoWrap.hidden = !showTracks;
   if (open && state.videoMissing) {
     ui.videosStatus.hidden = false;
-    ui.videosStatus.textContent = '找不到文件夹';
+    ui.videosStatus.textContent = t('pictures.missingDir');
   } else if (open && state.videoDenied) {
     ui.videosStatus.hidden = false;
-    ui.videosStatus.textContent = '无法打开这个文件夹';
+    ui.videosStatus.textContent = t('pictures.deniedDir');
   } else if (open && state.videoTracks.length === 0) {
     ui.videosStatus.hidden = false;
-    ui.videosStatus.textContent = '这个文件夹里没有视频';
+    ui.videosStatus.textContent = t('media.noVideos');
   } else {
     ui.videosStatus.hidden = true;
     ui.videosStatus.textContent = '';
@@ -990,18 +991,18 @@ function showSubMenu() {
   const primary = state.subtitleChoice ?? '';
   const secondary = state.secondarySubtitleChoice ?? '';
 
-  const parts = ['<div class="sub-menu-label">主字幕</div>'];
+  const parts = ['<div class="sub-menu-label">' + esc(t('media.primarySub')) + '</div>'];
   tracks.forEach((item) => {
     parts.push('<button type="button" class="' + (item.key === primary ? 'on' : '') + '" data-sub-primary="' + esc(item.key) + '">' + esc(item.label || item.key) + '</button>');
   });
-  parts.push('<button type="button" class="' + (primary === '' ? 'on' : '') + '" data-sub-primary="">关闭</button>');
+  parts.push('<button type="button" class="' + (primary === '' ? 'on' : '') + '" data-sub-primary="">' + esc(t('media.subOff')) + '</button>');
 
   if (tracks.length > 1) {
-    parts.push('<div class="sub-menu-sep"></div><div class="sub-menu-label">次字幕</div>');
+    parts.push('<div class="sub-menu-sep"></div><div class="sub-menu-label">' + esc(t('media.secondarySub')) + '</div>');
     tracks.forEach((item) => {
       parts.push('<button type="button" class="' + (item.key === secondary ? 'on' : '') + '" data-sub-secondary="' + esc(item.key) + '">' + esc(item.label || item.key) + '</button>');
     });
-    parts.push('<button type="button" class="' + (secondary === '' ? 'on' : '') + '" data-sub-secondary="">无</button>');
+    parts.push('<button type="button" class="' + (secondary === '' ? 'on' : '') + '" data-sub-secondary="">' + esc(t('media.subNone')) + '</button>');
   }
 
   ui.subMenu.innerHTML = parts.join('');
@@ -1126,13 +1127,15 @@ function setProgress(ratio) {
 export function updateTimeLabel(force) {
   const track = currentTrack();
   if (!track) {
-    if (ui.nowTitle.textContent !== '未在播放') ui.nowTitle.textContent = '未在播放';
+    const idle = t('media.notPlaying');
+    if (ui.nowTitle.textContent !== idle) ui.nowTitle.textContent = idle;
     ui.nowSub.textContent = '';
     shownTime = '';
     if (!seeking) setProgress(0);
     return;
   }
-  if (force || ui.nowTitle.textContent !== (track.title || '未在播放')) ui.nowTitle.textContent = track.title || '未在播放';
+  const fallbackTitle = t('media.notPlaying');
+  if (force || ui.nowTitle.textContent !== (track.title || fallbackTitle)) ui.nowTitle.textContent = track.title || fallbackTitle;
   const media = activeMedia();
   const duration = media.duration;
   const current = media.currentTime || 0;
@@ -1153,18 +1156,31 @@ export function renderTransport() {
   const media = activeMedia();
   const video = state.queue.kind === 'video';
   const paused = !track || media.paused;
-  ui.playBtn.disabled = !track;
+  const playLabel = paused ? t('media.play') : t('media.pause');
+  const playHtml = paused ? playIcon : pauseIcon;
+  const nextLabel = video ? t('media.nextVideo') : t('media.nextTrack');
+  for (const btn of [ui.playBtn, ui.bottomLyricsPlayBtn]) {
+    if (!btn) continue;
+    btn.disabled = !track;
+    btn.innerHTML = playHtml;
+    btn.setAttribute('aria-label', playLabel);
+  }
   ui.prevBtn.disabled = !track;
-  ui.nextBtn.disabled = !track;
-  ui.playBtn.innerHTML = paused ? playIcon : pauseIcon;
-  ui.playBtn.setAttribute('aria-label', paused ? '播放' : '暂停');
-  const step = video ? '个' : '首';
-  ui.prevBtn.setAttribute('aria-label', '上一' + step);
-  ui.nextBtn.setAttribute('aria-label', '下一' + step);
-  ui.modeBtn.textContent = modeLabels[state.playMode] || modeLabels.sequential;
-  ui.now.classList.toggle('live', !!track);
-  ui.now.classList.toggle('video', video && !!track);
-  ui.now.setAttribute('aria-pressed', state.view === 'lyrics' ? 'true' : 'false');
+  ui.prevBtn.setAttribute('aria-label', video ? t('media.prevVideo') : t('media.prevTrack'));
+  for (const btn of [ui.nextBtn, ui.bottomLyricsNextBtn]) {
+    if (!btn) continue;
+    btn.disabled = !track;
+    btn.setAttribute('aria-label', nextLabel);
+  }
+  ui.modeBtn.textContent = modeLabel(state.playMode);
+  const pressed = state.view === 'lyrics' ? 'true' : 'false';
+  for (const btn of [ui.now, ui.bottomLyricsCoverBtn]) {
+    if (!btn) continue;
+    btn.classList.toggle('live', !!track);
+    btn.classList.toggle('video', video && !!track);
+    btn.setAttribute('aria-pressed', pressed);
+  }
+  if (ui.bottomLyricsCoverBtn) ui.bottomLyricsCoverBtn.disabled = !track;
   const hasSubs = video && !!track && state.subtitleTracks.length > 0;
   ui.subBtn.hidden = !hasSubs;
   ui.subBtn.classList.toggle('on', hasSubs && (!!state.subtitleChoice || !!state.secondarySubtitleChoice));
@@ -1244,11 +1260,99 @@ export function bindMediaEvents() {
       showSubMenu();
     }
   });
-  ui.muteBtn.addEventListener('click', () => {
+  const toggleMute = () => {
     state.muted = !state.muted;
     applyVolume();
     saveNow();
+  };
+  ui.muteBtn.addEventListener('click', toggleMute);
+  ui.bottomLyricsMuteBtn?.addEventListener('click', toggleMute);
+
+  const cyclePlayMode = () => {
+    const next = modeOrder[(modeOrder.indexOf(state.playMode) + 1) % modeOrder.length];
+    state.playMode = next;
+    if (next === 'shuffle' && state.queue.index >= 0) rebuildShuffle(state.queue.index);
+    const label = modeLabel(next);
+    ui.modeBtn.textContent = label;
+    saveNow();
+  };
+
+  ui.bottomLyricsPlayBtn?.addEventListener('click', togglePlay);
+  ui.bottomLyricsNextBtn?.addEventListener('click', () => go(1));
+  ui.bottomLyrics?.addEventListener('dblclick', (event) => {
+    if (!currentTrack()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest('button, input, .bottom-lyrics-controls, .bottom-lyrics-volume')) return;
+    hooks.toggleStage();
   });
+
+  ui.bottomLyricsCoverBtn?.addEventListener('click', () => {
+    if (!currentTrack()) return;
+    hooks.toggleStage();
+  });
+  ui.bottomLyricsCoverBtn?.addEventListener('contextmenu', (event) => {
+    if (state.queue.kind === 'video' || !state.coverPath || !currentTrack()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showNowMenu(event.clientX, event.clientY);
+  });
+  ui.bottomLyricsCoverImg?.addEventListener('error', () => {
+    ui.bottomLyricsCoverImg.hidden = true;
+    if (ui.bottomLyricsCoverPh) ui.bottomLyricsCoverPh.hidden = false;
+  });
+
+  if (ui.bottomLyricsVolumeTrack && ui.bottomLyricsVolume) {
+    let vVolDragging = false;
+    const setVolumeFromClientY = (clientY) => {
+      const trackEl = ui.bottomLyricsVolumeTrack.querySelector('.v-vol-track') || ui.bottomLyricsVolumeTrack;
+      const rect = trackEl.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (rect.bottom - clientY) / rect.height));
+      state.volume = Math.round(ratio * 100) / 100;
+      state.muted = state.volume <= 0;
+      applyVolume();
+      scheduleSave();
+    };
+    ui.bottomLyricsVolumeTrack.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      vVolDragging = true;
+      ui.bottomLyricsVolume.classList.add('dragging');
+      ui.bottomLyrics?.classList.add('vol-dragging');
+      ui.bottomLyricsVolumeTrack.setPointerCapture(event.pointerId);
+      setVolumeFromClientY(event.clientY);
+    });
+    ui.bottomLyricsVolumeTrack.addEventListener('pointermove', (event) => {
+      if (vVolDragging) setVolumeFromClientY(event.clientY);
+    });
+    const endVVolDrag = () => {
+      if (!vVolDragging) return;
+      vVolDragging = false;
+      ui.bottomLyricsVolume.classList.remove('dragging');
+      ui.bottomLyrics?.classList.remove('vol-dragging');
+      saveNow();
+    };
+    ui.bottomLyricsVolumeTrack.addEventListener('pointerup', endVVolDrag);
+    ui.bottomLyricsVolumeTrack.addEventListener('pointercancel', endVVolDrag);
+    ui.bottomLyricsVolumeTrack.addEventListener('keydown', (event) => {
+      let delta = 0;
+      if (event.key === 'ArrowUp' || event.key === 'ArrowRight') delta = 0.05;
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') delta = -0.05;
+      if (!delta) return;
+      event.preventDefault();
+      state.volume = Math.min(1, Math.max(0, Math.round((state.volume + delta) * 100) / 100));
+      state.muted = state.volume <= 0;
+      applyVolume();
+      saveNow();
+    });
+    ui.bottomLyricsVolume.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const delta = event.deltaY < 0 ? 0.05 : -0.05;
+      state.volume = Math.min(1, Math.max(0, Math.round((state.volume + delta) * 100) / 100));
+      state.muted = state.volume <= 0;
+      applyVolume();
+      scheduleSave();
+    }, { passive: false });
+  }
 
   ui.now.addEventListener('contextmenu', (event) => {
     if (state.queue.kind === 'video' || !state.coverPath || !currentTrack()) return;
@@ -1369,13 +1473,7 @@ export function bindMediaEvents() {
     hideMediaMenu();
     if (path) revealMedia(path);
   });
-  ui.modeBtn.addEventListener('click', () => {
-    const next = modeOrder[(modeOrder.indexOf(state.playMode) + 1) % modeOrder.length];
-    state.playMode = next;
-    if (next === 'shuffle' && state.queue.index >= 0) rebuildShuffle(state.queue.index);
-    ui.modeBtn.textContent = modeLabels[next];
-    saveNow();
-  });
+  ui.modeBtn.addEventListener('click', cyclePlayMode);
   let volumeHovered = false;
   let volumeDragging = false;
   let volumeFocused = false;

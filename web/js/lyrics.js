@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import {
   bridge, ui, audio, screen, state, coverCache, hooks,
   activeMedia, currentTrack, samePath, esc, mediaUrl, formatLyricStamp, positionPopup, saveNow
@@ -18,6 +19,7 @@ let scrollAnchorRatio = 0.2;
 let lookupToken = 0;
 let wordToken = 0;
 let dictChain = Promise.resolve();
+let lastBottomLyricKey = '';
 
 function setCssVar(name, value) {
   if (value === undefined || value === null || value === '') return;
@@ -99,6 +101,7 @@ export async function loadLyrics(track) {
   state.lyricsParsed = parseLyrics(text);
   state.activeLyric = -1;
   if (state.view === 'lyrics' && state.queue.kind !== 'video') renderLyrics();
+  updateBottomLyrics(true);
 }
 
 export function parseLyrics(text) {
@@ -206,20 +209,20 @@ export function updateTranslationToggle() {
   ui.lyricsTrBtn.hidden = !available;
   ui.lyricsBody.classList.toggle('no-tr', available && !state.showTranslation);
   if (!available) return;
-  ui.lyricsTrBtn.textContent = state.showTranslation ? '词/译' : '词';
+  ui.lyricsTrBtn.textContent = state.showTranslation ? t('lyrics.trBoth') : t('lyrics.trSingle');
   ui.lyricsTrBtn.classList.toggle('on', state.showTranslation);
-  ui.lyricsTrBtn.title = state.showTranslation ? '当前：双语，点击仅显示主文本' : '当前：仅主文本，点击显示双语';
+  ui.lyricsTrBtn.title = state.showTranslation ? t('lyrics.trBothTitle') : t('lyrics.trSingleTitle');
 }
 
 function updateCollapseButton() {
   const kind = readerKind();
   ui.stageCollapseBtn.hidden = !kind;
   if (kind === 'video') {
-    ui.stageCollapseBtn.title = '返回视频画面';
-    ui.stageCollapseBtn.setAttribute('aria-label', '返回视频画面');
+    ui.stageCollapseBtn.title = t('lyrics.collapseVideoTitle');
+    ui.stageCollapseBtn.setAttribute('aria-label', t('lyrics.collapseVideoTitle'));
   } else {
-    ui.stageCollapseBtn.title = '收起歌词';
-    ui.stageCollapseBtn.setAttribute('aria-label', '收起歌词');
+    ui.stageCollapseBtn.title = t('lyrics.collapseTitle');
+    ui.stageCollapseBtn.setAttribute('aria-label', t('lyrics.collapseTitle'));
   }
 }
 
@@ -233,7 +236,7 @@ function renderTimedBody(cacheKey, model, emptyLabel) {
       ui.lyricsBody.innerHTML = model.lines.map((line, index) => {
         const translation = line.translation ? '<span class="tr">' + esc(line.translation) + '</span>' : '';
         const stamp = formatLyricStamp(line.time);
-        return '<div class="lyric" data-line="' + index + '"><div class="lyric-text"><span class="lyric-main">' + esc(line.text) + '</span>' + translation + '</div><button type="button" class="lyric-jump" data-jump="' + index + '" aria-label="跳转到 ' + stamp + '"><svg viewBox="0 0 12 12" width="9" height="9" aria-hidden="true"><path fill="currentColor" d="M3 1.8v8.4L10 6z"/></svg><span>' + stamp + '</span></button></div>';
+        return '<div class="lyric" data-line="' + index + '"><div class="lyric-text"><span class="lyric-main">' + esc(line.text) + '</span>' + translation + '</div><button type="button" class="lyric-jump" data-jump="' + index + '" aria-label="' + esc(t('lyrics.jumpAria', { time: stamp })) + '"><svg viewBox="0 0 12 12" width="9" height="9" aria-hidden="true"><path fill="currentColor" d="M3 1.8v8.4L10 6z"/></svg><span>' + stamp + '</span></button></div>';
       }).join('');
       renderedKey = cacheKey;
       renderedLinesRef = model;
@@ -266,7 +269,7 @@ export function renderLyrics() {
   const track = currentTrack();
   if (!track) {
     ui.lyricsEmpty.hidden = false;
-    ui.lyricsEmpty.textContent = '还没有正在播放的歌曲';
+    ui.lyricsEmpty.textContent = t('lyrics.empty');
     ui.lyricsScroll.hidden = true;
     activeReaderLines = [];
     activeReaderHasTr = false;
@@ -279,7 +282,7 @@ export function renderLyrics() {
   ui.lyricsScroll.hidden = false;
   renderLyricsMeta();
   const parsed = state.lyricsParsed || { mode: 'empty' };
-  renderTimedBody('audio:' + track.path, parsed, '暂无歌词');
+  renderTimedBody('audio:' + track.path, parsed, t('lyrics.noLyrics'));
 }
 
 export function renderSubtitleReader() {
@@ -296,7 +299,7 @@ export function renderSubtitleReader() {
   renderLyricsMeta();
   const model = buildSubtitleModel();
   const cacheKey = 'video:' + track.path + '|' + (state.subtitleChoice || '') + '|' + (state.secondarySubtitleChoice || '');
-  renderTimedBody(cacheKey, model, '当前未选择字幕');
+  renderTimedBody(cacheKey, model, t('lyrics.noSubtitleSelected'));
 }
 
 function lyricVisibility(el) {
@@ -460,12 +463,22 @@ export function renderCover() {
     ui.coverImg.hidden = true;
     ui.coverImg.removeAttribute('src');
     ui.coverPh.hidden = false;
+    if (ui.bottomLyricsCoverImg) {
+      ui.bottomLyricsCoverImg.hidden = true;
+      ui.bottomLyricsCoverImg.removeAttribute('src');
+    }
+    if (ui.bottomLyricsCoverPh) ui.bottomLyricsCoverPh.hidden = false;
     return;
   }
   const url = mediaUrl(state.coverPath);
   if (ui.coverImg.getAttribute('src') !== url) ui.coverImg.src = url;
   ui.coverImg.hidden = false;
   ui.coverPh.hidden = true;
+  if (ui.bottomLyricsCoverImg) {
+    if (ui.bottomLyricsCoverImg.getAttribute('src') !== url) ui.bottomLyricsCoverImg.src = url;
+    ui.bottomLyricsCoverImg.hidden = false;
+  }
+  if (ui.bottomLyricsCoverPh) ui.bottomLyricsCoverPh.hidden = true;
 }
 
 export function hideCopyMenu() {
@@ -565,9 +578,9 @@ export function scheduleLyricLookup() {
 }
 
 function renderDictMenu() {
-  const parts = ['<div class="menu-label">词典</div>'];
+  const parts = ['<div class="menu-label">' + esc(t('lyrics.dictLabel')) + '</div>'];
   if (!state.dictCatalog.length && !state.dictBuilding.length) {
-    parts.push('<p class="dict-note">未找到词典</p>');
+    parts.push('<p class="dict-note">' + esc(t('lyrics.dictEmpty')) + '</p>');
   } else {
     for (const dict of state.dictCatalog) {
       const on = state.enabledDictionaries.includes(dict.id);
@@ -575,18 +588,18 @@ function renderDictMenu() {
       parts.push('<button type="button" class="menu-check-item" data-dict="' + esc(dict.id) + '" role="menuitemcheckbox" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + mark + '</span><span class="menu-check-text">' + esc(dict.name || dict.id) + '</span></button>');
     }
   }
-  if (state.dictLoading) parts.push('<p class="dict-note">正在加载词典…</p>');
+  if (state.dictLoading) parts.push('<p class="dict-note">' + esc(t('lyrics.dictLoading')) + '</p>');
   if (state.dictBuilding.length > 0) {
     const names = state.dictBuilding.map((item) => item.name || item.id).join('、');
-    parts.push('<p class="dict-note">正在构建：' + esc(names) + '…</p>');
+    parts.push('<p class="dict-note">' + esc(t('lyrics.dictBuilding', { names })) + '</p>');
   }
   if (state.dictError) parts.push('<p class="dict-note dict-error">' + esc(state.dictError) + '</p>');
   parts.push('<div class="menu-sep"></div>');
-  parts.push('<button type="button" data-dict-import="1">导入词典…</button>');
+  parts.push('<button type="button" data-dict-import="1">' + esc(t('lyrics.dictImport')) + '</button>');
 
   if (state.speechVoices.length > 1) {
     parts.push('<div class="menu-sep"></div>');
-    parts.push('<div class="menu-label">语音</div>');
+    parts.push('<div class="menu-label">' + esc(t('lyrics.speechLabel')) + '</div>');
     for (const voice of state.speechVoices) {
       const on = voice.id === state.speechVoiceId;
       parts.push('<button type="button" class="menu-check-item" data-voice-id="' + esc(voice.id) + '" role="menuitemradio" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + (on ? '✓' : '') + '</span><span class="menu-check-text">' + esc(voice.name) + '</span></button>');
@@ -609,22 +622,27 @@ async function refreshDictCatalog() {
   }
 }
 
-async function applyEnabledDictionaries(ids) {
-  state.enabledDictionaries = ids;
+async function applyEnabledDictionaries(ids, { persist = true } = {}) {
+  if (persist) {
+    state.enabledDictionaries = ids;
+  }
   state.dictLoading = ids.length > 0;
   state.dictReady = false;
-  saveNow();
+  if (persist) saveNow();
   if (!ui.dictMenu.hidden) renderDictMenu();
   dismissWordCard();
   let result = { ready: false };
   try {
-    result = JSON.parse(await bridge.setEnabledDictionaries(JSON.stringify(ids)));
+    result = JSON.parse(await bridge.setEnabledDictionaries(JSON.stringify({ ids, persist })));
   } catch {
     result = { ready: false };
   }
   state.dictLoading = false;
   state.dictReady = !!result.ready && ids.length > 0;
-  if (Array.isArray(result.enabled)) state.enabledDictionaries = result.enabled;
+  if (persist && Array.isArray(result.enabled)) {
+    state.enabledDictionaries = result.enabled;
+    saveNow();
+  }
   if (!ui.dictMenu.hidden) renderDictMenu();
   scheduleLyricLookup();
 }
@@ -634,7 +652,7 @@ function toggleDictionary(id) {
   if (next.has(id)) next.delete(id);
   else next.add(id);
   const ids = [...next];
-  dictChain = dictChain.then(() => applyEnabledDictionaries(ids)).catch(() => {});
+  dictChain = dictChain.then(() => applyEnabledDictionaries(ids, { persist: true })).catch(() => {});
 }
 
 export function prepareDictionaries() {
@@ -645,9 +663,10 @@ export function prepareDictionaries() {
     if (!enabled.length) {
       state.dictReady = false;
       state.dictLoading = false;
+      if (!ui.dictMenu.hidden) renderDictMenu();
       return;
     }
-    await applyEnabledDictionaries(enabled);
+    await applyEnabledDictionaries(enabled, { persist: false });
   }).catch(() => {});
 }
 
@@ -663,7 +682,7 @@ export function onDictionariesChanged() {
     if (needApply) {
       const known = new Set(state.dictCatalog.map((dict) => dict.id));
       const enabled = state.enabledDictionaries.filter((id) => known.has(id));
-      if (enabled.length > 0) await applyEnabledDictionaries(enabled);
+      if (enabled.length > 0) await applyEnabledDictionaries(enabled, { persist: false });
     }
   }).catch(() => {});
 }
@@ -679,6 +698,7 @@ export async function prepareVoices() {
     } else {
       state.speechVoiceId = typeof payload?.selectedId === 'string' ? payload.selectedId : (state.speechVoices[0]?.id || '');
     }
+    if (!ui.dictMenu.hidden) renderDictMenu();
   } catch {
     state.speechVoices = [];
     state.speechWarning = '';
@@ -722,12 +742,12 @@ async function showWord(button) {
     ? esc(surface) + ' <span class="word-base">→ ' + esc(baseForm) + '</span>'
     : esc(surface || baseForm);
   const canSpeak = state.speechVoices.length > 0 && !!spoken;
-  const speakTitle = canSpeak ? '朗读发音' : (state.speechWarning || '没有可用的日语语音');
-  const speakBtn = '<button type="button" class="word-speak-btn" data-speak="' + esc(spoken) + '" title="' + esc(speakTitle) + '" aria-label="朗读发音"' + (canSpeak ? '' : ' disabled') + '><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-1.8-3.1v6.2A3.5 3.5 0 0 0 15.5 12zm2.5 0a6 6 0 0 1-3 5.2v-1.7a4.5 4.5 0 0 0 0-7V6.8A6 6 0 0 1 18 12z"/></svg></button>';
+  const speakTitle = canSpeak ? t('lyrics.speakTitle') : (state.speechWarning || t('lyrics.noVoice'));
+  const speakBtn = '<button type="button" class="word-speak-btn" data-speak="' + esc(spoken) + '" title="' + esc(speakTitle) + '" aria-label="' + esc(t('lyrics.speakTitle')) + '"' + (canSpeak ? '' : ' disabled') + '><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-1.8-3.1v6.2A3.5 3.5 0 0 0 15.5 12zm2.5 0a6 6 0 0 1-3 5.2v-1.7a4.5 4.5 0 0 0 0-7V6.8A6 6 0 0 1 18 12z"/></svg></button>';
   const headerHtml = '<div class="word-head-row"><p class="word-head">' + head + '</p>' + speakBtn + '</div>'
     + (reading ? '<p class="word-reading">' + esc(reading) + '</p>' : '')
     + (pos ? '<p class="word-pos">' + esc(pos) + '</p>' : '');
-  ui.wordCardBody.innerHTML = headerHtml + '<p class="word-loading">正在查询…</p>';
+  ui.wordCardBody.innerHTML = headerHtml + '<p class="word-loading">' + esc(t('lyrics.wordLoading')) + '</p>';
   if (canSpeak && activeMedia().paused) speakText(spoken);
   let detail;
   try {
@@ -739,7 +759,7 @@ async function showWord(button) {
   const groups = detail && Array.isArray(detail.groups) ? detail.groups : [];
   let body = headerHtml;
   if (!groups.length) {
-    body += '<p class="word-empty">词库中没有这条释义</p>';
+    body += '<p class="word-empty">' + esc(t('lyrics.wordEmpty')) + '</p>';
   } else {
     body += groups.map((group) => {
       const entries = (group.entries || []).map((entry) => {
@@ -753,6 +773,96 @@ async function showWord(button) {
     }).join('');
   }
   ui.wordCardBody.innerHTML = body;
+}
+
+export function hideBottomMenu() {
+  if (ui.bottomMenu) ui.bottomMenu.hidden = true;
+}
+
+export function applyBottomBarMode() {
+  const isLyrics = state.bottomBarMode === 'lyrics';
+  if (ui.bottomBar) ui.bottomBar.classList.toggle('lyrics-mode', isLyrics);
+  if (ui.bottomLyrics) ui.bottomLyrics.hidden = !isLyrics;
+  if (ui.bottomModeControlsBtn) ui.bottomModeControlsBtn.classList.toggle('active', !isLyrics);
+  if (ui.bottomModeLyricsBtn) ui.bottomModeLyricsBtn.classList.toggle('active', isLyrics);
+  lastBottomLyricKey = '';
+  updateBottomLyrics(true);
+}
+
+function setBottomBarMode(mode) {
+  const next = mode === 'lyrics' ? 'lyrics' : 'controls';
+  if (state.bottomBarMode !== next) {
+    state.bottomBarMode = next;
+    saveNow();
+  }
+  applyBottomBarMode();
+}
+
+export function updateBottomLyrics(force = false) {
+  if (state.bottomBarMode !== 'lyrics' || !ui.bottomLyricsMain || !ui.bottomLyricsSub) return;
+
+  const track = currentTrack();
+  let mainText = '';
+  let subText = '';
+  let muted = false;
+
+  if (!track) {
+    mainText = t('media.notPlaying');
+    muted = true;
+  } else if (state.queue.kind === 'video') {
+    const ms = Number.isFinite(screen.currentTime) ? screen.currentTime * 1000 : 0;
+    const primary = (state.activeCues || []).find((cue) => ms >= cue.startMs && ms <= cue.endMs && cue.text);
+    if (primary) {
+      mainText = primary.text.replace(/\r?\n/g, ' ');
+      if (Array.isArray(state.secondaryCues) && state.secondaryCues.length > 0) {
+        const sec = state.secondaryCues.find((cue) => ms >= cue.startMs && ms <= cue.endMs && cue.text);
+        if (sec) subText = sec.text.replace(/\r?\n/g, ' ');
+      }
+    } else {
+      mainText = track.title || '';
+      muted = true;
+    }
+  } else {
+    const parsed = state.lyricsParsed;
+    if (parsed?.mode === 'timed' && Array.isArray(parsed.lines) && parsed.lines.length > 0) {
+      const time = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      let index = -1;
+      for (let i = 0; i < parsed.lines.length; i += 1) {
+        if (parsed.lines[i].time <= time + 0.02) index = i;
+        else break;
+      }
+      const line = index >= 0 ? parsed.lines[index] : null;
+      if (line && line.text) {
+        mainText = line.text;
+        if (line.translation) {
+          subText = line.translation.replace(/\r?\n/g, ' ');
+        }
+      } else {
+        mainText = track.title || '';
+        subText = track.artist || '';
+        muted = true;
+      }
+    } else if (parsed?.mode === 'plain' && parsed.text) {
+      mainText = track.title || '';
+      subText = parsed.text.split(/\r?\n/).find((l) => l.trim()) || '';
+    } else if (parsed?.mode === 'loading') {
+      mainText = track.title || '';
+      muted = true;
+    } else {
+      mainText = track.title || '';
+      subText = t('lyrics.noLyrics');
+      muted = true;
+    }
+  }
+
+  const key = (muted ? '1|' : '0|') + mainText + '\n' + subText;
+  if (!force && key === lastBottomLyricKey) return;
+  lastBottomLyricKey = key;
+
+  ui.bottomLyricsMain.textContent = mainText;
+  ui.bottomLyricsMain.classList.toggle('muted', muted);
+  ui.bottomLyricsSub.textContent = subText;
+  ui.bottomLyricsSub.hidden = !subText;
 }
 
 export function bindLyricsEvents() {
@@ -868,5 +978,33 @@ export function bindLyricsEvents() {
     const text = pendingCopyText;
     hideCopyMenu();
     copySelectedText(text);
+  });
+
+  if (ui.bottomBar && ui.bottomMenu) {
+    ui.bottomBar.addEventListener('contextmenu', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (state.bottomBarMode !== 'lyrics') {
+        if (target && target.closest('button, input, .now, .transport, .extras, .progress')) return;
+      } else {
+        if (target && target.closest('#bottomLyricsCoverBtn')) return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      hooks.hideAllMenus();
+      const isLyrics = state.bottomBarMode === 'lyrics';
+      ui.bottomModeControlsBtn?.classList.toggle('active', !isLyrics);
+      ui.bottomModeLyricsBtn?.classList.toggle('active', isLyrics);
+      positionPopup(ui.bottomMenu, event.clientX, event.clientY);
+    });
+  }
+
+  ui.bottomModeControlsBtn?.addEventListener('click', () => {
+    hideBottomMenu();
+    setBottomBarMode('controls');
+  });
+
+  ui.bottomModeLyricsBtn?.addEventListener('click', () => {
+    hideBottomMenu();
+    setBottomBarMode('lyrics');
   });
 }

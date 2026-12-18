@@ -25,9 +25,15 @@ public partial class NotepadWindow : Window
         _notePath = Path.GetFullPath(notePath);
         InitializeComponent();
         Title = Path.GetFileNameWithoutExtension(_notePath) + " - Note Pad";
+        AppIcon.ApplyTo(this);
+        AppIcon.Changed += OnAppIconChanged;
+        ThemeStore.ThemeChanged += OnThemeChanged;
         Loaded += async (_, _) => await StartAsync();
         Closed += (_, _) =>
         {
+            AppIcon.Changed -= OnAppIconChanged;
+            Localizer.Changed -= OnLanguageChanged;
+            ThemeStore.ThemeChanged -= OnThemeChanged;
             NotepadStore.NoteChanged -= OnNoteChanged;
             OpenByNotePath.Remove(_notePath);
             OpenById.Remove(_windowId);
@@ -40,7 +46,7 @@ public partial class NotepadWindow : Window
             return;
 
         var fullNote = Path.GetFullPath(notePath);
-        if (!File.Exists(fullNote))
+        if (!NotepadStore.NoteExists(fullNote))
             return;
 
         if (OpenByNotePath.TryGetValue(fullNote, out var existing))
@@ -105,6 +111,7 @@ public partial class NotepadWindow : Window
                 CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (_, args) => MediaServer.Handle(environment, args);
             core.AddHostObjectToScript("bridge", new FileBridge());
+            Localizer.Changed += OnLanguageChanged;
             NotepadStore.NoteChanged += OnNoteChanged;
 
             var url = $"https://app.local/notepad-popup.html?windowId={Uri.EscapeDataString(_windowId)}&root={Uri.EscapeDataString(_rootDir)}&note={Uri.EscapeDataString(_notePath)}";
@@ -115,6 +122,33 @@ public partial class NotepadWindow : Window
         {
             Close();
         }
+    }
+
+    private void OnAppIconChanged()
+    {
+        Dispatcher.InvokeAsync(() => AppIcon.ApplyTo(this));
+    }
+
+    private void OnThemeChanged(ThemeDefinition theme)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "themeChanged", theme }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
+    }
+
+    private void OnLanguageChanged()
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "languageChanged" }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
     }
 
     private void OnNoteChanged(string notePath, string sourceWindowId)

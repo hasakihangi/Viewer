@@ -1,9 +1,14 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Navigation;
+using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 using Viwer.Host;
 
@@ -11,18 +16,38 @@ namespace Viwer;
 
 public partial class MainWindow : Window
 {
+    private const int SmCxpaddedborder = 92;
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
+    private string _sidebarSide = "left";
+
     public MainWindow()
     {
         InitializeComponent();
         SettingsStore.RestoreWindow(this);
+        _sidebarSide = SettingsStore.ReadSidebarSide();
+        UpdateSidebarButtonState();
+        ApplyThemeChrome(ThemeStore.GetCurrent());
+        UpdateWindowChromeState();
+        ApplyAppIcon();
+        RefreshLocalizedText();
+        StateChanged += (_, _) => UpdateWindowChromeState();
+        AppIcon.Changed += OnAppIconChanged;
+        Localizer.Changed += OnLanguageChanged;
+        ThemeStore.ThemeChanged += OnThemeChanged;
         Loaded += async (_, _) => await StartAsync();
         Closing += (_, _) =>
         {
+            AppIcon.Changed -= OnAppIconChanged;
+            Localizer.Changed -= OnLanguageChanged;
+            ThemeStore.ThemeChanged -= OnThemeChanged;
             DictionaryService.Changed -= OnDictionariesChanged;
             NotepadStore.NoteChanged -= OnNotepadChanged;
             NotepadWindow.CloseAll();
@@ -30,6 +55,169 @@ public partial class MainWindow : Window
             SpeechService.Dispose();
             DictionaryService.Dispose();
         };
+    }
+
+    private void UpdateSidebarButtonState()
+    {
+        // Solid half on the right when sidebar is on the right (ScaleX = 1); flipped to left when sidebar is on the left (ScaleX = -1).
+        SidebarIconFlip.ScaleX = _sidebarSide == "right" ? 1 : -1;
+        SidebarSideButton.ToolTip = Localizer.T(_sidebarSide == "right" ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
+    }
+
+    private void ApplyThemeChrome(ThemeDefinition theme)
+    {
+        var tb = theme.TitleBar ?? new TitleBarTheme();
+        var bg = ParseBrush(tb.Background, "#FFFFFF");
+        var border = ParseBrush(tb.Border, "#E6E8EC");
+        var fg = ParseBrush(tb.Foreground, "#1C1D21");
+        var divider = ParseBrush(tb.Divider, "#D6DAE2");
+        var hover = ParseBrush(tb.Hover, "#0F000000");
+        var pressed = ParseBrush(tb.Pressed, "#1C000000");
+
+        var pageBgHex = theme.Colors.TryGetValue("--bg", out var v) && !string.IsNullOrWhiteSpace(v) ? v : "#F4F5F7";
+        var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
+        var mutedHex = theme.Colors.TryGetValue("--muted", out var mv) && !string.IsNullOrWhiteSpace(mv) ? mv : "#6B707A";
+        var mutedBrush = ParseBrush(mutedHex, "#6B707A");
+
+        TitleBarBorder.Background = bg;
+        TitleBarBottomLine.Fill = border;
+        TitleBarDivider.Background = divider;
+        Resources["TitleBarFgBrush"] = fg;
+        Resources["TitleBarMutedFgBrush"] = mutedBrush;
+        Resources["TitleBarHoverBrush"] = hover;
+        Resources["TitleBarPressedBrush"] = pressed;
+        Resources["TitleBarTabActiveBgBrush"] = pageBg;
+        Resources["TitleBarTabActiveBorderBrush"] = border;
+        Background = pageBg;
+        if (Browser != null)
+        {
+            var c = pageBg.Color;
+            Browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, c.R, c.G, c.B);
+        }
+        RenderNoteTabs();
+    }
+
+    private static SolidColorBrush ParseBrush(string? hex, string fallback)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(hex))
+            {
+                var color = (Color)ColorConverter.ConvertFromString(hex);
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                return brush;
+            }
+        }
+        catch { }
+        var fb = (Color)ColorConverter.ConvertFromString(fallback);
+        var fbBrush = new SolidColorBrush(fb);
+        fbBrush.Freeze();
+        return fbBrush;
+    }
+
+    private void OnThemeChanged(ThemeDefinition theme)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            ApplyThemeChrome(theme);
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "themeChanged", theme }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
+    }
+
+    private void OnSidebarSideClick(object sender, RoutedEventArgs e)
+    {
+        _sidebarSide = _sidebarSide == "right" ? "left" : "right";
+        SettingsStore.SaveSidebarSide(_sidebarSide);
+        UpdateSidebarButtonState();
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "sidebarSideChanged", side = _sidebarSide }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    private void UpdateWindowChromeState()
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            if (dpi <= 0) dpi = 1.0;
+            var padded = GetSystemMetrics(SmCxpaddedborder) / dpi;
+            var border = SystemParameters.WindowResizeBorderThickness;
+            RootGrid.Margin = new Thickness(
+                border.Left + padded,
+                border.Top + padded,
+                border.Right + padded,
+                border.Bottom + padded);
+            MaximizeButton.Content = "\uE923";
+            MaximizeButton.ToolTip = Localizer.T("titlebar.restore");
+        }
+        else
+        {
+            RootGrid.Margin = new Thickness(0);
+            MaximizeButton.Content = "\uE922";
+            MaximizeButton.ToolTip = Localizer.T("titlebar.maximize");
+        }
+    }
+
+    private void ApplyAppIcon()
+    {
+        AppIcon.ApplyTo(this);
+    }
+
+    private void RefreshLocalizedText()
+    {
+        UpdateSidebarButtonState();
+        SettingsButton.ToolTip = Localizer.T("titlebar.settings");
+        MinimizeButton.ToolTip = Localizer.T("titlebar.minimize");
+        MaximizeButton.ToolTip = Localizer.T(WindowState == WindowState.Maximized ? "titlebar.restore" : "titlebar.maximize");
+        CloseButton.ToolTip = Localizer.T("titlebar.close");
+        RuntimeTitle.Text = Localizer.T("runtime.title");
+        RuntimeLinkText.Text = Localizer.T("runtime.downloadLink");
+        RenderNoteTabs();
+    }
+
+    private void OnAppIconChanged()
+    {
+        Dispatcher.InvokeAsync(ApplyAppIcon);
+    }
+
+    private void OnLanguageChanged()
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            RefreshLocalizedText();
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "languageChanged" }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
+    }
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "openSettings" }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 
     private async Task StartAsync()
@@ -48,7 +236,7 @@ public partial class MainWindow : Window
 
             if (string.IsNullOrEmpty(version))
             {
-                ShowRuntimeMissing("这台电脑没有可用的 Microsoft Edge WebView2 运行时。Viwer 需要它来显示界面。");
+                ShowRuntimeMissing(Localizer.T("runtime.missing"));
                 return;
             }
 
@@ -65,7 +253,7 @@ public partial class MainWindow : Window
             core.Settings.IsWebMessageEnabled = true;
             Browser.AllowExternalDrop = true;
             core.NavigationStarting += OnNavigationStarting;
-            Browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 244, 245, 247);
+            ApplyThemeChrome(ThemeStore.GetCurrent());
 
             var webRoot = Path.Combine(AppContext.BaseDirectory, "web");
             core.SetVirtualHostNameToFolderMapping(
@@ -91,11 +279,11 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or FileNotFoundException)
         {
-            ShowRuntimeMissing("这台电脑没有可用的 Microsoft Edge WebView2 运行时。Viwer 需要它来显示界面。");
+            ShowRuntimeMissing(Localizer.T("runtime.missing"));
         }
         catch (Exception ex)
         {
-            ShowRuntimeMissing("界面没有启动。" + Environment.NewLine + ex.Message);
+            ShowRuntimeMissing(Localizer.T("runtime.startupFailed") + Environment.NewLine + ex.Message);
         }
     }
 
@@ -183,7 +371,13 @@ public partial class MainWindow : Window
             }
         }
 
-        if (string.IsNullOrEmpty(message) || !TryImportKind(message, out var kind))
+        if (string.IsNullOrEmpty(message))
+            return;
+
+        if (TryHandleNoteTabsMessage(message))
+            return;
+
+        if (!TryImportKind(message, out var kind))
             return;
 
         if (e.AdditionalObjects == null || e.AdditionalObjects.Count == 0)
@@ -304,7 +498,7 @@ public partial class MainWindow : Window
 
     private void OnNotepadChanged(string notePath, string sourceWindowId)
     {
-        if (string.IsNullOrEmpty(sourceWindowId))
+        if (string.IsNullOrEmpty(sourceWindowId) || sourceWindowId == "main")
             return;
 
         Dispatcher.InvokeAsync(() =>

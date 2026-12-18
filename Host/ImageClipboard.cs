@@ -23,13 +23,15 @@ internal static class ImageClipboard
 
     public static Task<string> MoveInto(string json) => Task.Run(() => MoveIntoCore(json));
 
+    public static Task<string> CopyInto(string json) => Task.Run(() => TransferIntoCore(json, "copy"));
+
     public static string CreateFolder(string directory, string name)
     {
         try
         {
             var folder = PathUtil.NormalizeDirectory(directory);
             if (!Directory.Exists(folder))
-                return Fail("目标文件夹不存在");
+                return Fail(Localizer.T("fs.destMissing"));
 
             var error = ValidateFolderName(name, out var clean);
             if (error != null)
@@ -37,14 +39,14 @@ internal static class ImageClipboard
 
             var created = Path.Combine(folder, clean);
             if (Taken(created))
-                return Fail("已存在同名文件或文件夹");
+                return Fail(Localizer.T("fs.alreadyExists"));
 
             Directory.CreateDirectory(created);
             return Result("create", [created]);
         }
         catch
         {
-            return Fail("无法创建文件夹");
+            return Fail(Localizer.T("fs.createFolderFailed"));
         }
     }
 
@@ -53,10 +55,10 @@ internal static class ImageClipboard
         try
         {
             if (string.IsNullOrWhiteSpace(path))
-                return Fail("找不到文件夹");
+                return Fail(Localizer.T("fs.folderNotFound"));
             var full = PathUtil.NormalizeDirectory(path);
             if (PathUtil.IsRoot(full) || !Directory.Exists(full))
-                return Fail("无法重命名此文件夹");
+                return Fail(Localizer.T("fs.cannotRenameFolder"));
 
             var error = ValidateFolderName(newName, out var clean);
             if (error != null)
@@ -64,7 +66,7 @@ internal static class ImageClipboard
 
             var parent = PathUtil.Parent(full);
             if (string.IsNullOrEmpty(parent))
-                return Fail("无法重命名此文件夹");
+                return Fail(Localizer.T("fs.cannotRenameFolder"));
 
             var target = Path.Combine(parent, clean);
             if (string.Equals(full, target, StringComparison.Ordinal))
@@ -72,7 +74,7 @@ internal static class ImageClipboard
 
             var caseOnly = string.Equals(full, target, StringComparison.OrdinalIgnoreCase);
             if (!caseOnly && Taken(target))
-                return Fail("已存在同名文件或文件夹");
+                return Fail(Localizer.T("fs.alreadyExists"));
 
             if (caseOnly)
             {
@@ -90,7 +92,7 @@ internal static class ImageClipboard
         }
         catch
         {
-            return Fail("重命名失败，文件夹可能正在被占用");
+            return Fail(Localizer.T("fs.folderInUse"));
         }
     }
 
@@ -98,14 +100,14 @@ internal static class ImageClipboard
     {
         clean = (name ?? "").Trim();
         if (clean.Length == 0)
-            return "名称不能为空";
+            return Localizer.T("fs.nameEmpty");
         if (clean is "." or "..")
-            return "名称无效";
+            return Localizer.T("fs.nameInvalid");
         if (clean.EndsWith('.') || clean.EndsWith(' '))
-            return "名称不能以空格或点结尾";
+            return Localizer.T("fs.nameTrailingDotOrSpace");
         var invalid = Path.GetInvalidFileNameChars();
         if (clean.IndexOfAny(invalid) >= 0 || clean.Contains('/') || clean.Contains('\\'))
-            return "名称包含非法字符";
+            return Localizer.T("fs.nameIllegalChars");
         return null;
     }
 
@@ -189,7 +191,7 @@ internal static class ImageClipboard
 
         try
         {
-            var destination = UniquePath(folder, "图片.png", directory: false);
+            var destination = UniquePath(folder, Localizer.T("fs.defaultImageName"), directory: false);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using (var stream = File.Create(destination))
@@ -202,7 +204,9 @@ internal static class ImageClipboard
         }
     }
 
-    private static string MoveIntoCore(string json)
+    private static string MoveIntoCore(string json) => TransferIntoCore(json, "cut");
+
+    private static string TransferIntoCore(string json, string op)
     {
         MoveRequest? request;
         try
@@ -233,7 +237,7 @@ internal static class ImageClipboard
         var paths = CleanPaths(request.Paths);
         if (paths.Count == 0)
             return Fail();
-        return PasteFiles(folder, new Staged { Op = "cut", Paths = paths }, updateClipboard: false);
+        return PasteFiles(folder, new Staged { Op = op, Paths = paths }, updateClipboard: false);
     }
 
     private static string PasteFiles(string folder, Staged staged, bool updateClipboard)
