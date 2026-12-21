@@ -2,7 +2,7 @@ import { t } from './i18n.js';
 import {
   bridge, ui, audio, screen, playIcon, pauseIcon, modeOrder, modeLabel,
   state, hooks, emptyQueue, activeMedia, currentTrack, videoPictureOpen,
-  fileTitle, relativeDir, samePath, baseName, esc, mediaUrl, formatClock, formatDuration, pageView,
+  fileTitle, relativeDir, samePath, normPath, baseName, esc, mediaUrl, formatClock, formatDuration, pageView,
   positionPopup, scheduleSave, saveNow, applyVolume
 } from './state.js';
 import {
@@ -15,11 +15,94 @@ let videoToken = 0;
 let bootToken = 0;
 let subtitleToken = 0;
 let mediaMenuPath = '';
+let mediaMenuPlaylistIndex = -1;
 let seeking = false;
 let ignoreEnded = false;
 let shownTime = '';
 let consecutiveErrors = 0;
 let lastCueHtml = '';
+const collapsedMediaFolders = new Set();
+
+const MEDIA_TREE_CHEVRON_SVG = '<svg class="media-tree-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 4.5 6 7.5 9 4.5"/></svg>';
+
+function naturalCompare(a, b) {
+  return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function buildMediaTree(tracks) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  if (!tracks.some((tr) => tr && tr.relativeDir)) return null;
+
+  const root = { name: '', relPath: '', folders: new Map(), tracks: [] };
+  for (const track of tracks) {
+    const dir = String(track.relativeDir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    let node = root;
+    if (dir) {
+      let acc = '';
+      for (const seg of dir.split('/').filter(Boolean)) {
+        acc = acc ? (acc + '/' + seg) : seg;
+        if (!node.folders.has(seg)) {
+          node.folders.set(seg, { name: seg, relPath: acc, folders: new Map(), tracks: [] });
+        }
+        node = node.folders.get(seg);
+      }
+    }
+    node.tracks.push(track);
+  }
+
+  const orderedTracks = [];
+  const collect = (node) => {
+    const subFolders = [...node.folders.values()].sort((a, b) => naturalCompare(a.name, b.name));
+    for (const sub of subFolders) {
+      collect(sub);
+    }
+    for (const tr of node.tracks) {
+      tr._treeIndex = orderedTracks.length;
+      orderedTracks.push(tr);
+    }
+  };
+  collect(root);
+
+  const countTracks = (node) => {
+    let total = node.tracks.length;
+    for (const sub of node.folders.values()) total += countTracks(sub);
+    node.totalCount = total;
+    return total;
+  };
+  countTracks(root);
+
+  return { root, orderedTracks };
+}
+
+function renderMediaTreeHtml(tree, kind, folderRootKey, playing, here) {
+  const isVideo = kind === 'video';
+  const renderNode = (node, depth) => {
+    let html = '';
+    const subFolders = [...node.folders.values()].sort((a, b) => naturalCompare(a.name, b.name));
+    for (const sub of subFolders) {
+      const key = `${kind}:${folderRootKey}|${sub.relPath}`;
+      const collapsed = collapsedMediaFolders.has(key);
+      html += `<button type="button" class="media-tree-folder${collapsed ? ' collapsed' : ''}" style="--depth:${depth}" data-media-folder="${esc(key)}">`;
+      html += `${MEDIA_TREE_CHEVRON_SVG}`;
+      html += `<span class="media-tree-folder-head"><span class="media-tree-folder-name">${esc(sub.name)}</span><span class="media-tree-folder-count">· ${sub.totalCount}</span></span>`;
+      html += '</button>';
+      html += `<div class="media-tree-children"${collapsed ? ' hidden' : ''}>`;
+      html += renderNode(sub, depth + 1);
+      html += '</div>';
+    }
+    for (const track of node.tracks) {
+      const index = track._treeIndex;
+      const current = here && playing && samePath(playing.path, track.path);
+      if (isVideo) {
+        html += `<button type="button" class="track video-track track-row tree-item${current ? ' current' : ''}" style="--depth:${depth}" data-video-track="${index}"><span class="idx">${index + 1}</span><span class="title"><span class="title-line"><span class="name">${esc(track.title || '')}</span></span></span><span class="time">${formatDuration(track.durationMs)}</span></button>`;
+      } else {
+        html += `<button type="button" class="track track-row tree-item${current ? ' current' : ''}" style="--depth:${depth}" data-track="${index}"><span class="idx">${index + 1}</span><span class="title">${esc(track.title || '')}</span><span class="artist">${esc(track.artist || '')}</span><span class="time">${formatDuration(track.durationMs)}</span></button>`;
+      }
+    }
+    return html;
+  };
+  return renderNode(tree.root, 0);
+}
 
 export function resetSongsBrowse() {
   listingToken += 1;
@@ -54,13 +137,15 @@ function playlistByPath(folderPath) {
 export async function openPlaylist(folderPath) {
   const token = ++listingToken;
   state.openFolder = folderPath;
+  hooks.ensureListTab?.('audio', folderPath);
   hooks.showView('songs');
   const known = playlistByPath(folderPath);
   ui.songsHeading.textContent = known?.name || baseName(folderPath);
   ui.songsPath.hidden = false;
   ui.songsPath.textContent = t('media.scanning');
+  if (ui.pickSongsFolder) ui.pickSongsFolder.hidden = true;
   ui.refreshPlaylist.hidden = false;
-  ui.removePlaylist.hidden = false;
+  ui.dropZone.hidden = true;
   ui.playlistCards.hidden = true;
   ui.trackWrap.hidden = true;
   ui.songsStatus.hidden = true;
@@ -75,7 +160,9 @@ export async function openPlaylist(folderPath) {
   if (token !== listingToken || !samePath(state.openFolder, folderPath)) return;
 
   const previous = state.listingTracks;
-  state.listingTracks = result.tracks || [];
+  const rawTracks = result.tracks || [];
+  const tree = buildMediaTree(rawTracks);
+  state.listingTracks = tree ? tree.orderedTracks : rawTracks;
   state.listingFolder = result.folderPath || folderPath;
   state.listingMissing = !!result.missing;
   state.listingDenied = !!result.denied && !result.missing;
@@ -98,10 +185,11 @@ export function renderSongs() {
   ui.songsHeading.textContent = open ? (playlist?.name || baseName(state.openFolder)) : t('nav.songs');
   ui.songsPath.hidden = !open;
   ui.songsPath.textContent = open ? (state.listingFolder || state.openFolder || '') : '';
+  if (ui.pickSongsFolder) ui.pickSongsFolder.hidden = open;
   ui.refreshPlaylist.hidden = !open;
-  ui.removePlaylist.hidden = !open;
 
   const hasLists = state.mediaPlaylists.some((list) => list.kind === 'audio');
+  ui.dropZone.hidden = open;
   ui.dropZone.classList.toggle('hero', !open && !hasLists);
   ui.playlistCards.hidden = open || !hasLists;
   if (!open && hasLists) {
@@ -136,6 +224,11 @@ export function renderSongs() {
 function renderTrackRows() {
   const playing = currentTrack();
   const here = state.queue.kind === 'audio' && samePath(state.queue.folderPath, state.openFolder);
+  const tree = buildMediaTree(state.listingTracks);
+  if (tree) {
+    ui.trackRows.innerHTML = renderMediaTreeHtml(tree, 'audio', state.listingFolder || state.openFolder || '', playing, here);
+    return;
+  }
   ui.trackRows.innerHTML = state.listingTracks.map((track, index) => {
     const current = here && playing && samePath(playing.path, track.path);
     return '<button type="button" class="track track-row' + (current ? ' current' : '') + '" data-track="' + index + '"><span class="idx">' + (index + 1) + '</span><span class="title">' + esc(track.title || '') + '</span><span class="artist">' + esc(track.artist || '') + '</span><span class="time">' + formatDuration(track.durationMs) + '</span></button>';
@@ -201,8 +294,21 @@ function removeMediaPlaylist(index) {
     removeVideoEntry(list, index);
     return;
   }
+  if (list.kind === 'image') {
+    state.mediaPlaylists.splice(index, 1);
+    if (state.imageListStates) delete state.imageListStates[normPath(list.folderPath)];
+    hooks.pruneListTab?.('image', list.folderPath);
+    if (samePath(state.imageListPath, list.folderPath)) {
+      state.imageListPath = '';
+      hooks.exitImageList?.();
+    }
+    hooks.renderSidebar();
+    saveNow();
+    return;
+  }
   if (state.queue.kind === 'audio' && samePath(state.queue.folderPath, list.folderPath)) rememberAudio();
   state.mediaPlaylists.splice(index, 1);
+  hooks.pruneListTab?.('audio', list.folderPath);
   if (samePath(state.openFolder, list.folderPath)) {
     listingToken += 1;
     state.openFolder = null;
@@ -223,13 +329,15 @@ function videoPlaylistByPath(folderPath) {
 export async function openVideoPlaylist(folderPath) {
   const token = ++videoToken;
   state.videoOpenFolder = folderPath;
+  hooks.ensureListTab?.('video', folderPath);
   hooks.showView('videos');
   const known = videoPlaylistByPath(folderPath);
   ui.videosHeading.textContent = known?.name || baseName(folderPath);
   ui.videosPath.hidden = false;
   ui.videosPath.textContent = t('media.scanning');
+  if (ui.pickVideosFolder) ui.pickVideosFolder.hidden = true;
   ui.refreshVideoPlaylist.hidden = false;
-  ui.removeVideoPlaylist.hidden = false;
+  ui.videoDropZone.hidden = true;
   ui.videoCards.hidden = true;
   ui.videoWrap.hidden = true;
   ui.videosStatus.hidden = true;
@@ -244,7 +352,9 @@ export async function openVideoPlaylist(folderPath) {
   if (token !== videoToken || !samePath(state.videoOpenFolder, folderPath)) return;
 
   const previous = state.videoTracks;
-  state.videoTracks = result.tracks || [];
+  const rawVideoTracks = result.tracks || [];
+  const videoTree = buildMediaTree(rawVideoTracks);
+  state.videoTracks = videoTree ? videoTree.orderedTracks : rawVideoTracks;
   state.videoListingFolder = result.folderPath || folderPath;
   state.videoMissing = !!result.missing;
   state.videoDenied = !!result.denied && !result.missing;
@@ -267,10 +377,11 @@ export function renderVideos() {
   ui.videosHeading.textContent = open ? (playlist?.name || baseName(state.videoOpenFolder)) : t('nav.videos');
   ui.videosPath.hidden = !open;
   ui.videosPath.textContent = open ? (state.videoListingFolder || state.videoOpenFolder || '') : '';
+  if (ui.pickVideosFolder) ui.pickVideosFolder.hidden = open;
   ui.refreshVideoPlaylist.hidden = !open;
-  ui.removeVideoPlaylist.hidden = !open;
 
   const hasLists = state.mediaPlaylists.some((list) => list.kind === 'video');
+  ui.videoDropZone.hidden = open;
   ui.videoDropZone.classList.toggle('hero', !open && !hasLists);
   ui.videoCards.hidden = open || !hasLists;
   if (!open && hasLists) {
@@ -305,6 +416,11 @@ export function renderVideos() {
 function renderVideoRows() {
   const playing = currentTrack();
   const here = state.queue.kind === 'video' && samePath(state.queue.folderPath, state.videoOpenFolder);
+  const tree = buildMediaTree(state.videoTracks);
+  if (tree) {
+    ui.videoRows.innerHTML = renderMediaTreeHtml(tree, 'video', state.videoListingFolder || state.videoOpenFolder || '', playing, here);
+    return;
+  }
   ui.videoRows.innerHTML = state.videoTracks.map((track, index) => {
     const current = here && playing && samePath(playing.path, track.path);
     const dir = track.relativeDir ? '<span class="dir">' + esc(track.relativeDir) + '</span>' : '';
@@ -346,6 +462,7 @@ async function fillVideoMeta(tracks) {
 function removeVideoEntry(list, index) {
   if (state.queue.kind === 'video' && samePath(state.queue.folderPath, list.folderPath)) rememberVideo();
   state.mediaPlaylists.splice(index, 1);
+  hooks.pruneListTab?.('video', list.folderPath);
   if (samePath(state.videoOpenFolder, list.folderPath)) {
     videoToken += 1;
     state.videoOpenFolder = null;
@@ -367,29 +484,41 @@ export async function importFolders(paths) {
   await importKindFolders(paths, 'audio');
 }
 
+export async function importImageFolders(paths) {
+  await importKindFolders(paths, 'image');
+}
+
 export async function importAutoFolders(paths) {
-  const bias = pageView() === 'videos' ? 'video' : 'audio';
+  const pv = pageView();
+  const bias = pv === 'videos' ? 'video' : (pv === 'pictures' ? 'image' : 'audio');
   let target = null;
   for (const folderPath of paths) {
     let audio = 0;
     let video = 0;
+    let image = 0;
     try {
       const counts = JSON.parse(await bridge.detectFolderKind(folderPath));
       audio = counts.audio || 0;
       video = counts.video || 0;
+      image = counts.image || 0;
     } catch {
       audio = 0;
       video = 0;
+      image = 0;
     }
     let kind = bias;
-    if (audio > video) kind = 'audio';
-    else if (video > audio) kind = 'video';
+    if (audio > 0 || video > 0) {
+      kind = video > audio ? 'video' : (audio > video ? 'audio' : (bias === 'video' ? 'video' : 'audio'));
+    } else if (image > 0) {
+      kind = 'image';
+    }
     target = ensureList(kind, folderPath);
   }
   if (!target) return;
   hooks.renderSidebar();
   await saveNow();
   if (target.kind === 'video') await openVideoPlaylist(target.folderPath);
+  else if (target.kind === 'image') await hooks.openImageList?.(target.folderPath);
   else await openPlaylist(target.folderPath);
 }
 
@@ -411,6 +540,7 @@ async function importKindFolders(paths, kind) {
   hooks.renderSidebar();
   await saveNow();
   if (kind === 'video') await openVideoPlaylist(target.folderPath);
+  else if (kind === 'image') await hooks.openImageList?.(target.folderPath);
   else await openPlaylist(target.folderPath);
 }
 
@@ -1211,11 +1341,15 @@ export function seekAt(clientX) {
 export function hideMediaMenu() {
   ui.mediaMenu.hidden = true;
   mediaMenuPath = '';
+  mediaMenuPlaylistIndex = -1;
+  if (ui.removeMediaPlaylistBtn) ui.removeMediaPlaylistBtn.hidden = true;
 }
 
-function showMediaMenu(x, y, path) {
+function showMediaMenu(x, y, path, playlistIndex = -1) {
   hooks.hideAllMenus();
   mediaMenuPath = path;
+  mediaMenuPlaylistIndex = playlistIndex;
+  if (ui.removeMediaPlaylistBtn) ui.removeMediaPlaylistBtn.hidden = playlistIndex < 0;
   positionPopup(ui.mediaMenu, x, y);
 }
 
@@ -1283,6 +1417,12 @@ export function bindMediaEvents() {
     if (!currentTrack()) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target && target.closest('button, input, .bottom-lyrics-controls, .bottom-lyrics-volume')) return;
+    hooks.toggleStage();
+  });
+  ui.bottomControls?.addEventListener('dblclick', (event) => {
+    if (!currentTrack()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest('button, input, .now, .transport, .volume, .mode-btn')) return;
     hooks.toggleStage();
   });
 
@@ -1381,6 +1521,7 @@ export function bindMediaEvents() {
     const list = state.mediaPlaylists[Number(button.dataset.playlist)];
     if (!list) return;
     if (list.kind === 'video') openVideoPlaylist(list.folderPath);
+    else if (list.kind === 'image') hooks.openImageList?.(list.folderPath);
     else openPlaylist(list.folderPath);
   });
   ui.playlistItems.addEventListener('dragstart', (event) => {
@@ -1432,11 +1573,15 @@ export function bindMediaEvents() {
   ui.refreshPlaylist.addEventListener('click', () => {
     if (state.openFolder) openPlaylist(state.openFolder);
   });
-  ui.removePlaylist.addEventListener('click', () => {
-    const index = indexOfList('audio', state.openFolder);
-    if (index >= 0) removeMediaPlaylist(index);
-  });
   ui.trackRows.addEventListener('click', (event) => {
+    const folderBtn = event.target.closest('[data-media-folder]');
+    if (folderBtn) {
+      const key = folderBtn.dataset.mediaFolder;
+      if (collapsedMediaFolders.has(key)) collapsedMediaFolders.delete(key);
+      else collapsedMediaFolders.add(key);
+      renderTrackRows();
+      return;
+    }
     const row = event.target.closest('[data-track]');
     if (!row) return;
     playFromList(Number(row.dataset.track));
@@ -1452,11 +1597,15 @@ export function bindMediaEvents() {
   ui.refreshVideoPlaylist.addEventListener('click', () => {
     if (state.videoOpenFolder) openVideoPlaylist(state.videoOpenFolder);
   });
-  ui.removeVideoPlaylist.addEventListener('click', () => {
-    const index = indexOfList('video', state.videoOpenFolder);
-    if (index >= 0) removeMediaPlaylist(index);
-  });
   ui.videoRows.addEventListener('click', (event) => {
+    const folderBtn = event.target.closest('[data-media-folder]');
+    if (folderBtn) {
+      const key = folderBtn.dataset.mediaFolder;
+      if (collapsedMediaFolders.has(key)) collapsedMediaFolders.delete(key);
+      else collapsedMediaFolders.add(key);
+      renderVideoRows();
+      return;
+    }
     const row = event.target.closest('[data-video-track]');
     if (!row) return;
     playVideoFromList(Number(row.dataset.videoTrack));
@@ -1472,6 +1621,11 @@ export function bindMediaEvents() {
     const path = mediaMenuPath;
     hideMediaMenu();
     if (path) revealMedia(path);
+  });
+  ui.removeMediaPlaylistBtn?.addEventListener('click', () => {
+    const index = mediaMenuPlaylistIndex;
+    hideMediaMenu();
+    if (index >= 0) removeMediaPlaylist(index);
   });
   ui.modeBtn.addEventListener('click', cyclePlayMode);
   let volumeHovered = false;
@@ -1532,6 +1686,15 @@ export function bindMediaEvents() {
       if (!track?.path) return;
       event.preventDefault();
       showMediaMenu(event.clientX, event.clientY, track.path);
+      return;
+    }
+    const playlistRow = target.closest('[data-pl-index]');
+    if (playlistRow && ui.playlistItems.contains(playlistRow)) {
+      const idx = Number(playlistRow.dataset.plIndex);
+      const list = state.mediaPlaylists[idx];
+      if (!list?.folderPath) return;
+      event.preventDefault();
+      showMediaMenu(event.clientX, event.clientY, list.folderPath, idx);
     }
   });
 

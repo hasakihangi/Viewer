@@ -79,6 +79,172 @@ public sealed class LyricAnalyzer : IDisposable
         return new LyricAnalysis(line, tokens, clickableTokens);
     }
 
+    public IReadOnlyList<WordSpan> AnalyzeSpans(string line, Func<string, bool> wordExists)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return [];
+
+        var rawTokens = _tokenizer.Tokenize(line);
+        var spans = new List<WordSpan>();
+        int i = 0;
+
+        while (i < rawTokens.Count)
+        {
+            var first = rawTokens[i];
+            if (IsSkippedToken(first))
+            {
+                i++;
+                continue;
+            }
+
+            // Step A: Dictionary-driven longest-match merge (len = 4..2)
+            bool merged = false;
+            int maxLen = Math.Min(4, rawTokens.Count - i);
+            for (int len = maxLen; len >= 2; len--)
+            {
+                bool valid = true;
+                for (int k = 0; k < len; k++)
+                {
+                    if (IsSkippedToken(rawTokens[i + k]))
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid)
+                    continue;
+                if (len == 2 && first.PartOfSpeech == "助詞")
+                    continue;
+
+                var last = rawTokens[i + len - 1];
+                int spanLen = (last.Start + last.Length) - first.Start;
+                string joinedSurface = line.Substring(first.Start, spanLen);
+                if (!KanaUtil.ContainsJapanese(joinedSurface))
+                    continue;
+
+                string joinedBase = string.Concat(
+                    joinedSurface.AsSpan(0, joinedSurface.Length - last.Length),
+                    last.BaseForm);
+
+                string? matchedForm = null;
+                if (wordExists(joinedSurface))
+                    matchedForm = joinedSurface;
+                else if (!string.Equals(joinedBase, joinedSurface, StringComparison.Ordinal) && wordExists(joinedBase))
+                    matchedForm = joinedBase;
+
+                if (matchedForm != null)
+                {
+                    string reading = CombineReadings(rawTokens, i, i + len - 1);
+                    spans.Add(new WordSpan(first.Start, spanLen, joinedSurface, matchedForm, reading, first.PartOfSpeech));
+                    i += len;
+                    merged = true;
+                    break;
+                }
+            }
+            if (merged)
+                continue;
+
+            // Step B: Verb/Adjective + auxiliary inflection chain merge
+            if (IsContentWord(first) && first.PartOfSpeech is "動詞" or "形容詞")
+            {
+                int endIdx = i;
+                while (endIdx + 1 < rawTokens.Count)
+                {
+                    var next = rawTokens[endIdx + 1];
+                    if (IsSkippedToken(next))
+                        break;
+                    if (next.PartOfSpeech == "助動詞"
+                        || (next.PartOfSpeech == "動詞" && next.SubPartOfSpeech is "非自立" or "接尾"))
+                    {
+                        endIdx++;
+                        continue;
+                    }
+                    if (next.PartOfSpeech == "助詞"
+                        && next.SubPartOfSpeech == "接続助詞"
+                        && next.Surface is "て" or "で"
+                        && endIdx + 2 < rawTokens.Count)
+                    {
+                        var after = rawTokens[endIdx + 2];
+                        if (after.PartOfSpeech == "助動詞"
+                            || (after.PartOfSpeech == "動詞" && after.SubPartOfSpeech is "非自立" or "接尾"))
+                        {
+                            endIdx += 2;
+                            continue;
+                        }
+                    }
+                    break;
+                }
+
+                if (endIdx > i)
+                {
+                    var last = rawTokens[endIdx];
+                    int spanLen = (last.Start + last.Length) - first.Start;
+                    string combinedSurface = line.Substring(first.Start, spanLen);
+                    string? matchedForm = null;
+                    if (wordExists(combinedSurface))
+                        matchedForm = combinedSurface;
+                    else if (wordExists(first.BaseForm))
+                        matchedForm = first.BaseForm;
+                    else
+                        matchedForm = FindDeinflectedMatch(combinedSurface, wordExists);
+
+                    if (matchedForm != null)
+                    {
+                        string reading = CombineReadings(rawTokens, i, endIdx);
+                        spans.Add(new WordSpan(first.Start, spanLen, combinedSurface, matchedForm, reading, first.PartOfSpeech));
+                        i = endIdx + 1;
+                        continue;
+                    }
+                }
+            }
+
+            // Step C: Single token + Deinflector fallback
+            if (IsContentWord(first))
+            {
+                string? matchedForm = null;
+                if (wordExists(first.BaseForm))
+                    matchedForm = first.BaseForm;
+                else if (!string.Equals(first.Surface, first.BaseForm, StringComparison.Ordinal) && wordExists(first.Surface))
+                    matchedForm = first.Surface;
+                else
+                    matchedForm = FindDeinflectedMatch(first.Surface, wordExists);
+
+                if (matchedForm != null)
+                {
+                    spans.Add(new WordSpan(first.Start, first.Length, first.Surface, matchedForm, first.ReadingHiragana, first.PartOfSpeech));
+                }
+            }
+
+            i++;
+        }
+
+        return spans;
+    }
+
+    private static bool IsSkippedToken(RawToken token) =>
+        string.IsNullOrWhiteSpace(token.Surface) || token.PartOfSpeech == "記号";
+
+    private static string CombineReadings(IReadOnlyList<RawToken> tokens, int startIdx, int endIdx)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int k = startIdx; k <= endIdx; k++)
+        {
+            var r = tokens[k].ReadingHiragana;
+            sb.Append(string.IsNullOrEmpty(r) ? tokens[k].Surface : r);
+        }
+        return sb.ToString();
+    }
+
+    private static string? FindDeinflectedMatch(string surface, Func<string, bool> wordExists)
+    {
+        foreach (var candidate in Deinflector.Candidates(surface))
+        {
+            if (wordExists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
     private static bool IsContentWord(RawToken token)
     {
         if (string.IsNullOrWhiteSpace(token.Surface))

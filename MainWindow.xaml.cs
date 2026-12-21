@@ -28,11 +28,16 @@ public partial class MainWindow : Window
 
     private string _sidebarSide = "left";
 
+    private bool _sidebarHidden;
+    private readonly NoteTabBarController _tabBar;
+
     public MainWindow()
     {
         InitializeComponent();
+        _tabBar = new NoteTabBarController(this, Browser, TitleBarBorder, NoteTabsScroll, NoteTabsPanel, closeWhenEmpty: false);
         SettingsStore.RestoreWindow(this);
         _sidebarSide = SettingsStore.ReadSidebarSide();
+        _sidebarHidden = SettingsStore.ReadSidebarHidden();
         UpdateSidebarButtonState();
         ApplyThemeChrome(ThemeStore.GetCurrent());
         UpdateWindowChromeState();
@@ -61,7 +66,10 @@ public partial class MainWindow : Window
     {
         // Solid half on the right when sidebar is on the right (ScaleX = 1); flipped to left when sidebar is on the left (ScaleX = -1).
         SidebarIconFlip.ScaleX = _sidebarSide == "right" ? 1 : -1;
-        SidebarSideButton.ToolTip = Localizer.T(_sidebarSide == "right" ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
+        SidebarIconFill.Opacity = _sidebarHidden ? 0.18 : 1.0;
+        var sideTip = Localizer.T(_sidebarSide == "right" ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
+        var toggleTip = Localizer.T(_sidebarHidden ? "titlebar.sidebarShowHint" : "titlebar.sidebarHideHint");
+        SidebarSideButton.ToolTip = sideTip + "\n" + toggleTip;
     }
 
     private void ApplyThemeChrome(ThemeDefinition theme)
@@ -78,6 +86,8 @@ public partial class MainWindow : Window
         var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
         var mutedHex = theme.Colors.TryGetValue("--muted", out var mv) && !string.IsNullOrWhiteSpace(mv) ? mv : "#6B707A";
         var mutedBrush = ParseBrush(mutedHex, "#6B707A");
+        var accentHex = theme.Colors.TryGetValue("--accent", out var av) && !string.IsNullOrWhiteSpace(av) ? av : "#E23D3D";
+        var accentBrush = ParseBrush(accentHex, "#E23D3D");
 
         TitleBarBorder.Background = bg;
         TitleBarBottomLine.Fill = border;
@@ -88,13 +98,14 @@ public partial class MainWindow : Window
         Resources["TitleBarPressedBrush"] = pressed;
         Resources["TitleBarTabActiveBgBrush"] = pageBg;
         Resources["TitleBarTabActiveBorderBrush"] = border;
+        Resources["TitleBarAccentBrush"] = accentBrush;
         Background = pageBg;
         if (Browser != null)
         {
             var c = pageBg.Color;
             Browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, c.R, c.G, c.B);
         }
-        RenderNoteTabs();
+        _tabBar.RenderNoteTabs();
     }
 
     private static SolidColorBrush ParseBrush(string? hex, string fallback)
@@ -139,6 +150,18 @@ public partial class MainWindow : Window
         Browser.CoreWebView2.PostWebMessageAsJson(json);
     }
 
+    private void OnSidebarSideRightClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _sidebarHidden = !_sidebarHidden;
+        SettingsStore.SaveSidebarHidden(_sidebarHidden);
+        UpdateSidebarButtonState();
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "sidebarVisibilityChanged", hidden = _sidebarHidden }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
     private void UpdateWindowChromeState()
     {
         if (WindowState == WindowState.Maximized)
@@ -152,12 +175,14 @@ public partial class MainWindow : Window
                 border.Top + padded,
                 border.Right + padded,
                 border.Bottom + padded);
+            Browser.Margin = new Thickness(0);
             MaximizeButton.Content = "\uE923";
             MaximizeButton.ToolTip = Localizer.T("titlebar.restore");
         }
         else
         {
             RootGrid.Margin = new Thickness(0);
+            Browser.Margin = new Thickness(4, 0, 4, 4);
             MaximizeButton.Content = "\uE922";
             MaximizeButton.ToolTip = Localizer.T("titlebar.maximize");
         }
@@ -177,7 +202,7 @@ public partial class MainWindow : Window
         CloseButton.ToolTip = Localizer.T("titlebar.close");
         RuntimeTitle.Text = Localizer.T("runtime.title");
         RuntimeLinkText.Text = Localizer.T("runtime.downloadLink");
-        RenderNoteTabs();
+        _tabBar.RenderNoteTabs();
     }
 
     private void OnAppIconChanged()
@@ -311,7 +336,7 @@ public partial class MainWindow : Window
 
             var raw = await Browser.ExecuteScriptAsync("window.__viwerPendingKind || ''");
             var kind = ScriptString(raw);
-            if (kind != "videos" && kind != "songs" && kind != "auto")
+            if (kind != "videos" && kind != "songs" && kind != "pictures" && kind != "auto")
                 return;
 
             await Dispatcher.InvokeAsync(() => PublishDroppedFolders([directory], kind));
@@ -374,7 +399,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(message))
             return;
 
-        if (TryHandleNoteTabsMessage(message))
+        if (_tabBar.TryHandleWebMessage(message))
             return;
 
         if (!TryImportKind(message, out var kind))
@@ -430,7 +455,7 @@ public partial class MainWindow : Window
         if (root.TryGetProperty("kind", out var kindElement))
         {
             var value = kindElement.GetString();
-            if (value == "videos" || value == "songs" || value == "auto")
+            if (value == "videos" || value == "songs" || value == "pictures" || value == "auto")
                 kind = value;
         }
 
@@ -472,7 +497,7 @@ public partial class MainWindow : Window
 
     private void PublishDroppedFolders(IEnumerable<string> paths, string kind)
     {
-        if (kind != "videos" && kind != "songs" && kind != "auto")
+        if (kind != "videos" && kind != "songs" && kind != "pictures" && kind != "auto")
             return;
 
         var distinct = paths.Where(path => !string.IsNullOrWhiteSpace(path))

@@ -129,7 +129,8 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="SidebarSideButton"
                             Style="{StaticResource TitleBarActionButtonStyle}"
-                            Click="OnSidebarSideClick">
+                            Click="OnSidebarSideClick"
+                            MouseRightButtonUp="OnSidebarSideRightClick">
                         <Grid Width="15" Height="12" RenderTransformOrigin="0.5,0.5">
                             <Grid.RenderTransform>
                                 <ScaleTransform x:Name="SidebarIconFlip" ScaleX="-1" ScaleY="1" />
@@ -143,7 +144,8 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="6" />
                                     </Grid.ColumnDefinitions>
-                                    <Rectangle Grid.Column="1"
+                                    <Rectangle x:Name="SidebarIconFill"
+                                               Grid.Column="1"
                                                Fill="{DynamicResource TitleBarFgBrush}" />
                                 </Grid>
                             </Border>
@@ -177,7 +179,6 @@
                               HorizontalScrollBarVisibility="Hidden"
                               VerticalScrollBarVisibility="Disabled"
                               Focusable="False"
-                              PreviewMouseWheel="OnNoteTabsMouseWheel"
                               Margin="6,0,6,0"
                               VerticalAlignment="Stretch">
                     <StackPanel x:Name="NoteTabsPanel"

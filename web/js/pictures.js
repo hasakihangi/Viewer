@@ -1,9 +1,11 @@
 import { t } from './i18n.js';
 import {
-  bridge, ui, folderSvg, state, hooks,
-  samePath, normPath, baseName, esc, mediaUrl, thumbUrl, positionPopup, saveNow
+  bridge, ui, folderSvg, state, hooks, windowId,
+  samePath, normPath, baseName, esc, mediaUrl, thumbUrl, positionPopup, saveNow, scheduleSave
 } from './state.js';
 import { resolveLyricsBackground } from './lyrics.js';
+import { createNotepadController } from './notepad/editor.js';
+import { readBlobAsDataUrl } from './notepad/utils.js';
 
 let dirGen = 0;
 let filterGen = 0;
@@ -17,6 +19,9 @@ let suppressClick = false;
 
 // Lightbox zoom & pan state
 let lbZoom = 1;
+let lbPageZoom = null;
+let lbBaseW = 0;
+let lbBaseH = 0;
 let lbPanX = 0;
 let lbPanY = 0;
 let lbDragging = false;
@@ -25,9 +30,212 @@ let lbDragStartX = 0;
 let lbDragStartY = 0;
 let lbOrigPanX = 0;
 let lbOrigPanY = 0;
+let lbWheelZooming = false;
+let lbZoomToastTimer = 0;
+let lbZoomToastHovered = false;
+let pendingLbRestore = null;
+
+function hideLightboxZoomToast() {
+  clearTimeout(lbZoomToastTimer);
+  lbZoomToastTimer = 0;
+  if (ui.lightboxZoomToast) ui.lightboxZoomToast.hidden = true;
+}
+
+function scheduleHideLightboxZoomToast() {
+  clearTimeout(lbZoomToastTimer);
+  lbZoomToastTimer = setTimeout(() => {
+    if (!lbZoomToastHovered && ui.lightboxZoomToast) {
+      ui.lightboxZoomToast.hidden = true;
+    }
+  }, 2000);
+}
+
+function showLightboxZoomToast() {
+  if (!ui.lightboxZoomToast || !ui.lightboxZoomPct || !state.lightbox) return;
+  ui.lightboxZoomPct.textContent = Math.round(lbZoom * 100) + '%';
+  ui.lightboxZoomToast.hidden = false;
+  scheduleHideLightboxZoomToast();
+}
+
+// Isolated picture context sessions
+const picturesSession = {
+  currentDir: '',
+  selectedImage: '',
+  lightbox: false,
+  scrollTop: 0,
+  zoom: 1,
+  panX: 0,
+  panY: 0
+};
+const albumSessions = new Map();
+const imageListRuntime = new Map();
+
+function getDefaultLightboxZoom() {
+  if (state.lightboxMode === 'cover') return 1;
+  if (typeof lbPageZoom === 'number' && Number.isFinite(lbPageZoom)) {
+    return Math.max(1, Math.min(8, lbPageZoom));
+  }
+  const val = Math.round((state.defaultImageScale || 1) * 10) / 10;
+  return [1, 1.1, 1.2, 1.3].includes(val) ? val : 1;
+}
+
+function alignLightboxTop() {
+  if (!lbBaseH || !ui.lightboxStage) return;
+  const box = ui.lightboxStage.getBoundingClientRect();
+  const maxY = Math.max(0, (lbBaseH * lbZoom - box.height) / 2);
+  lbPanY = maxY;
+}
+
+export function saveCurrentPictureContext({ persist = true } = {}) {
+  if (isTagFiltering()) return;
+  const currentDir = state.dir?.path || '';
+  const selectedImage = state.selectedImage || '';
+  const lightbox = !!(state.lightbox && state.lightboxMode === 'gallery');
+  const scrollTop = ui.pictureScroll ? ui.pictureScroll.scrollTop : 0;
+
+  if (isImageListMode()) {
+    const rootPath = state.imageListPath;
+    const key = normPath(rootPath);
+    if (!key) return;
+    if (!state.imageListStates || typeof state.imageListStates !== 'object') state.imageListStates = {};
+    const prev = state.imageListStates[key];
+    const next = {
+      rootPath,
+      currentDir: currentDir || rootPath,
+      selectedImage,
+      lightbox
+    };
+    const changed = !prev
+      || !samePath(prev.rootPath, next.rootPath)
+      || !samePath(prev.currentDir, next.currentDir)
+      || !samePath(prev.selectedImage, next.selectedImage)
+      || prev.lightbox !== next.lightbox;
+    state.imageListStates[key] = next;
+    imageListRuntime.set(key, {
+      scrollTop,
+      zoom: lightbox ? lbZoom : getDefaultLightboxZoom(),
+      panX: lightbox ? lbPanX : 0,
+      panY: lightbox ? lbPanY : 0
+    });
+    if (persist && changed) scheduleSave();
+    return;
+  }
+
+  if (isAlbumMode()) {
+    const key = normPath(state.albumPath);
+    if (!key) return;
+    albumSessions.set(key, {
+      currentDir: currentDir || state.albumPath,
+      selectedImage,
+      lightbox,
+      scrollTop,
+      zoom: lightbox ? lbZoom : getDefaultLightboxZoom(),
+      panX: lightbox ? lbPanX : 0,
+      panY: lightbox ? lbPanY : 0
+    });
+    return;
+  }
+
+  if (currentDir) picturesSession.currentDir = currentDir;
+  picturesSession.selectedImage = selectedImage;
+  picturesSession.lightbox = lightbox;
+  picturesSession.scrollTop = scrollTop;
+  picturesSession.zoom = lightbox ? lbZoom : getDefaultLightboxZoom();
+  picturesSession.panX = lightbox ? lbPanX : 0;
+  picturesSession.panY = lightbox ? lbPanY : 0;
+}
 
 // Modal state
 let modalHandler = null;
+
+// Album image note state (split lightbox)
+let lightboxNoteController = null;
+let lightboxNoteGen = 0;
+
+function ensureLightboxNoteController() {
+  if (lightboxNoteController || !ui.lightboxNoteEditor) return lightboxNoteController;
+  lightboxNoteController = createNotepadController({
+    editor: ui.lightboxNoteEditor,
+    tail: ui.lightboxNoteTail,
+    statusEl: ui.lightboxNoteStatus,
+    toastEl: ui.lightboxNoteToast,
+    sourceWindowId: windowId,
+    isPlainText: () => true
+  });
+  lightboxNoteController.bind();
+  return lightboxNoteController;
+}
+
+async function saveLightboxNoteNow() {
+  if (!lightboxNoteController) return;
+  try {
+    await lightboxNoteController.saveNowAsync();
+  } catch {
+    // ignore
+  }
+}
+
+function hideLightboxNotePane() {
+  lightboxNoteGen += 1;
+  if (ui.lightboxNotePane) ui.lightboxNotePane.hidden = true;
+  if (ui.lightboxNoteSplitter) ui.lightboxNoteSplitter.hidden = true;
+  ui.lightbox?.classList.remove('has-image-note');
+  if (ui.lightboxStage) ui.lightboxStage.style.width = '';
+}
+
+function isImageNoteCapable() {
+  return (isAlbumMode() && !!state.notepadRootDirectory) || isImageListMode();
+}
+
+function activeImageNoteRoot() {
+  return isImageListMode() ? state.imageListPath : state.notepadRootDirectory;
+}
+
+async function syncLightboxNoteForEntry(entry, { createIfMissing = false, focus = false } = {}) {
+  const gen = ++lightboxNoteGen;
+  await saveLightboxNoteNow();
+  if (gen !== lightboxNoteGen) return;
+
+  const noteRoot = activeImageNoteRoot();
+  if (!entry || entry.kind !== 'image' || !isImageNoteCapable() || !noteRoot || !ui.lightboxNotePane) {
+    if (ui.lightboxNotePane) ui.lightboxNotePane.hidden = true;
+    if (ui.lightboxNoteSplitter) ui.lightboxNoteSplitter.hidden = true;
+    ui.lightbox?.classList.remove('has-image-note');
+    refreshLightboxLayout();
+    return;
+  }
+
+  let res = null;
+  try {
+    const raw = createIfMissing
+      ? await bridge.notepadEnsurePlainImageNote(noteRoot, entry.path)
+      : await bridge.notepadImageNoteInfo(noteRoot, entry.path);
+    res = JSON.parse(raw || '{}');
+  } catch {
+    res = null;
+  }
+  if (gen !== lightboxNoteGen || !state.lightbox) return;
+
+  const hasNote = createIfMissing ? !!(res?.ok && res?.notePath) : !!(res?.ok && res?.exists && res?.notePath);
+  if (!hasNote) {
+    ui.lightboxNotePane.hidden = true;
+    if (ui.lightboxNoteSplitter) ui.lightboxNoteSplitter.hidden = true;
+    ui.lightbox.classList.remove('has-image-note');
+    refreshLightboxLayout();
+    return;
+  }
+
+  const ctrl = ensureLightboxNoteController();
+  if (!ctrl) return;
+  if (ui.lightboxNoteTitle) ui.lightboxNoteTitle.textContent = entry.name || baseName(entry.path);
+  ui.lightboxNotePane.hidden = false;
+  if (ui.lightboxNoteSplitter) ui.lightboxNoteSplitter.hidden = false;
+  ui.lightbox.classList.add('has-image-note');
+  refreshLightboxLayout();
+  await ctrl.loadNote(noteRoot, res.notePath);
+  if (gen !== lightboxNoteGen) return;
+  if (focus) ctrl.focusEnd();
+}
 
 export function isDraggingPicture() {
   return !!dragPaths;
@@ -95,6 +303,14 @@ export function isAlbumMode() {
   return !!state.albumPath;
 }
 
+export function isImageListMode() {
+  return !!state.imageListPath;
+}
+
+function isScopedPictureMode() {
+  return isAlbumMode() || isImageListMode();
+}
+
 export function clearTagFilter(reopen = true) {
   if (state.activeTagIds.length === 0) return;
   state.activeTagIds = [];
@@ -106,7 +322,9 @@ export function clearTagFilter(reopen = true) {
 }
 
 export async function toggleTagFilter(tagId) {
+  if (!isTagFiltering()) saveCurrentPictureContext();
   state.albumPath = '';
+  state.imageListPath = '';
   const idx = state.activeTagIds.indexOf(tagId);
   if (idx >= 0) state.activeTagIds.splice(idx, 1);
   else state.activeTagIds.push(tagId);
@@ -114,7 +332,7 @@ export async function toggleTagFilter(tagId) {
   hooks.renderSidebar();
   if (state.activeTagIds.length === 0) {
     const targetDir = state.picturesDir || state.lastPictureDirectory || state.dir?.path;
-    if (targetDir) await openDirectory(targetDir, { record: false });
+    if (targetDir) await openDirectory(targetDir, { record: false, preserveContext: true });
     return;
   }
   await refreshTagFilter();
@@ -231,25 +449,109 @@ function rememberDirectory(path) {
 }
 
 export async function openAlbum(albumPath, options = {}) {
-  await openDirectory(albumPath, { ...options, record: false, album: true });
+  if (!albumPath) return;
+  if (!options.force && state.view === 'pictures' && !isTagFiltering() && samePath(state.albumPath, albumPath)) {
+    return;
+  }
+  if (!samePath(state.albumPath, albumPath) || isTagFiltering()) {
+    saveCurrentPictureContext();
+  }
+  const saved = albumSessions.get(normPath(albumPath)) || null;
+  const targetDir = saved?.currentDir || albumPath;
+  const reveal = options.reveal ?? saved?.selectedImage ?? '';
+  const wantLightbox = options.lightbox ?? (saved?.lightbox === true && !!reveal);
+  await openDirectory(targetDir, {
+    ...options,
+    record: false,
+    album: true,
+    albumRoot: albumPath,
+    reveal,
+    lightbox: wantLightbox,
+    preserveContext: true,
+    restoreScrollTop: options.restoreScrollTop ?? saved?.scrollTop,
+    restoreZoom: wantLightbox ? saved : null
+  });
+}
+
+export async function openImageList(folderPath, options = {}) {
+  if (!folderPath) return;
+  if (!options.force && state.view === 'pictures' && !isTagFiltering() && samePath(state.imageListPath, folderPath)) {
+    hooks.ensureListTab?.('image', folderPath);
+    hooks.showView('pictures');
+    return;
+  }
+  if (!samePath(state.imageListPath, folderPath) || isTagFiltering()) {
+    saveCurrentPictureContext();
+  }
+  const key = normPath(folderPath);
+  const saved = state.imageListStates?.[key] || null;
+  const rt = imageListRuntime.get(key) || null;
+  const targetDir = saved?.currentDir || folderPath;
+  const reveal = options.reveal ?? saved?.selectedImage ?? '';
+  const wantLightbox = options.lightbox ?? (saved?.lightbox === true && !!reveal);
+  await openDirectory(targetDir, {
+    ...options,
+    record: false,
+    imageList: true,
+    imageListRoot: folderPath,
+    reveal,
+    lightbox: wantLightbox,
+    preserveContext: true,
+    restoreScrollTop: options.restoreScrollTop ?? rt?.scrollTop,
+    restoreZoom: wantLightbox ? rt : null
+  });
+  hooks.ensureListTab?.('image', folderPath);
+  hooks.showView('pictures');
+}
+
+export async function openPicturesHome() {
+  if (isAlbumMode() || isImageListMode() || isTagFiltering()) {
+    saveCurrentPictureContext();
+  }
+  state.activeTagIds = [];
+  state.albumPath = '';
+  state.imageListPath = '';
+  const target = picturesSession.currentDir || state.picturesDir || state.lastPictureDirectory || await bridge.getPicturesFolder();
+  if (!target) return;
+  const reveal = picturesSession.selectedImage || '';
+  const wantLightbox = picturesSession.lightbox === true && !!reveal;
+  await openDirectory(target, {
+    record: false,
+    fallback: true,
+    reveal,
+    lightbox: wantLightbox,
+    preserveContext: true,
+    restoreScrollTop: picturesSession.scrollTop,
+    restoreZoom: wantLightbox ? picturesSession : null
+  });
 }
 
 export async function openDirectory(path, options = {}) {
   const album = options.album === true || (options.preserveAlbum === true && !!state.albumPath);
-  const record = album ? false : options.record !== false;
-  const fallback = album ? false : options.fallback === true;
+  const imageList = !album && (options.imageList === true || (options.preserveAlbum === true && !!state.imageListPath));
+  const scoped = album || imageList;
+  const record = scoped ? false : options.record !== false;
+  const fallback = scoped ? false : options.fallback === true;
   const reveal = options.reveal || '';
   const keep = options.lightbox === true;
+  const preserveCtx = options.preserveContext === true;
   if (album) {
-    if (options.album === true || !state.albumPath) state.albumPath = path;
+    if (options.albumRoot) state.albumPath = options.albumRoot;
+    else if (options.album === true || !state.albumPath) state.albumPath = path;
+    state.imageListPath = '';
+  } else if (imageList) {
+    if (options.imageListRoot) state.imageListPath = options.imageListRoot;
+    else if (options.imageList === true || !state.imageListPath) state.imageListPath = path;
+    state.albumPath = '';
   } else {
     state.albumPath = '';
+    state.imageListPath = '';
   }
   if (state.activeTagIds.length > 0) {
     state.activeTagIds = [];
   }
   const gen = ++dirGen;
-  if (!keep) closeLightbox();
+  if (!keep) closeLightbox({ preserveContext: preserveCtx });
   let result;
   try {
     result = JSON.parse(await bridge.listDirectory(path));
@@ -268,9 +570,18 @@ export async function openDirectory(path, options = {}) {
   if (result.error === 'missing' && fallback) {
     const pictures = await bridge.getPicturesFolder();
     if (pictures && !samePath(pictures, path)) {
-      await openDirectory(pictures, { record, fallback: false });
+      await openDirectory(pictures, { record, fallback: false, preserveContext: preserveCtx });
       return;
     }
+  }
+  if (result.error === 'missing' && imageList && state.imageListPath && !samePath(path, state.imageListPath)) {
+    await openDirectory(state.imageListPath, {
+      record: false,
+      imageList: true,
+      imageListRoot: state.imageListPath,
+      preserveContext: preserveCtx
+    });
+    return;
   }
 
   state.dir = result;
@@ -294,32 +605,79 @@ export async function openDirectory(path, options = {}) {
     }
   }
   renderPictures();
+  if (typeof options.restoreScrollTop === 'number' && Number.isFinite(options.restoreScrollTop) && ui.pictureScroll) {
+    ui.pictureScroll.scrollTop = Math.max(0, options.restoreScrollTop);
+  }
   if (keep) {
     const entry = state.entries[state.selectedIndex];
     if (entry?.kind === 'image') {
       state.lightbox = true;
       state.lightboxMode = 'gallery';
+      ui.lightbox.classList.remove('cover-mode');
       ui.lightbox.hidden = false;
-      showLightbox();
+      pendingLbRestore = options.restoreZoom && typeof options.restoreZoom.zoom === 'number'
+        ? { zoom: options.restoreZoom.zoom, panX: options.restoreZoom.panX || 0, panY: options.restoreZoom.panY || 0 }
+        : null;
+      showLightbox({ preserveZoom: !!pendingLbRestore });
       document.querySelector('[data-entry="' + state.selectedIndex + '"]')?.scrollIntoView({ block: 'nearest' });
     } else {
-      closeLightbox();
+      pendingLbRestore = null;
+      closeLightbox({ preserveContext: preserveCtx });
     }
+  } else {
+    pendingLbRestore = null;
   }
-  if (!result.error && !album) state.picturesDir = result.path;
+  if (!result.error && !scoped) state.picturesDir = result.path;
   if (!result.error && record) rememberDirectory(result.path);
   else hooks.renderSidebar();
+  if (!result.error) saveCurrentPictureContext();
+}
+
+export function clearImageListState(folderPath) {
+  const key = normPath(folderPath);
+  if (!key) return;
+  if (state.imageListStates && typeof state.imageListStates === 'object') {
+    delete state.imageListStates[key];
+  }
+  imageListRuntime.delete(key);
+}
+
+function buildImageListCrumbs() {
+  const rootPath = String(state.imageListPath || '').replace(/[\\/]+$/, '');
+  const curPath = String(state.dir?.path || '').replace(/[\\/]+$/, '');
+  if (!rootPath || !curPath) return [];
+  const hit = state.mediaPlaylists.find((item) => item.kind === 'image' && samePath(item.folderPath, rootPath));
+  const rootName = hit?.name || baseName(rootPath);
+  const crumbs = [{ name: rootName, path: rootPath }];
+  const rootNorm = normPath(rootPath);
+  const curNorm = normPath(curPath);
+  if (curNorm === rootNorm || !curNorm.startsWith(rootNorm)) return crumbs;
+  const rel = curPath.slice(rootPath.length).replace(/^[\\/]+/, '');
+  if (!rel) return crumbs;
+  const sep = rootPath.includes('\\') ? '\\' : '/';
+  let acc = rootPath;
+  for (const seg of rel.split(/[\\/]+/).filter(Boolean)) {
+    acc = acc + sep + seg;
+    crumbs.push({ name: seg, path: acc });
+  }
+  return crumbs;
 }
 
 export function renderPictures() {
   const filtering = isTagFiltering();
-  const album = isAlbumMode() && !filtering;
+  const inAlbum = isAlbumMode() && !filtering;
+  const inImageList = isImageListMode() && !filtering;
+  const showImageListTopbar = inImageList && (
+    state.entries.some((e) => e.kind === 'dir')
+    || !samePath(state.dir?.path || '', state.imageListPath)
+  );
+  const hideTopbar = inAlbum || (inImageList && !showImageListTopbar);
   const topbar = ui.viewPictures.querySelector('.topbar');
-  if (topbar) topbar.hidden = album;
-  ui.viewPictures.classList.toggle('album-mode', album);
-  ui.upButton.hidden = filtering || album;
-  if (ui.pickPicturesFolder) ui.pickPicturesFolder.hidden = filtering || album;
-  ui.crumbs.hidden = filtering || album;
+  if (topbar) topbar.hidden = hideTopbar;
+  ui.viewPictures.classList.toggle('album-mode', hideTopbar);
+  ui.upButton.hidden = filtering || inAlbum || inImageList;
+  if (ui.pickPicturesFolder) ui.pickPicturesFolder.hidden = filtering || inAlbum || inImageList;
+  ui.crumbs.hidden = filtering || hideTopbar;
   ui.tagFilterBar.hidden = !filtering;
 
   if (filtering) {
@@ -328,6 +686,14 @@ export function renderPictures() {
       if (!tag) return '';
       return '<button type="button" class="tag-pill" data-unfilter-tag="' + esc(id) + '" title="' + esc(t('pictures.unfilterTitle')) + '">' + esc(tag.name) + ' <span>×</span></button>';
     }).join('');
+  } else if (inImageList) {
+    const crumbs = buildImageListCrumbs();
+    ui.crumbs.innerHTML = crumbs.map((crumb, index) => {
+      const sep = index === 0 ? '' : '<span class="crumb-sep">/</span>';
+      const current = index === crumbs.length - 1 ? ' current' : '';
+      return sep + '<button type="button" class="crumb' + current + '" data-crumb-path="' + esc(crumb.path) + '">' + esc(crumb.name) + '</button>';
+    }).join('');
+    ui.upButton.disabled = !state.dir || samePath(state.dir.path, state.imageListPath) || !!state.dir.isRoot || !state.dir.parent;
   } else {
     const crumbs = state.dir?.crumbs || [];
     ui.crumbs.innerHTML = crumbs.map((crumb, index) => {
@@ -392,6 +758,7 @@ function focusImages(indexes, focus) {
     state.selectedImage = entry.path;
     state.lyricsBgReady = false;
     resolveLyricsBackground();
+    saveCurrentPictureContext();
   }
   paintSelection();
 }
@@ -405,6 +772,7 @@ function selectEntry(index, promoteImage) {
     state.selectedImage = entry.path;
     state.lyricsBgReady = false;
     resolveLyricsBackground();
+    saveCurrentPictureContext();
   }
   paintSelection();
 }
@@ -459,55 +827,183 @@ export function imagePositions() {
   return positions;
 }
 
+function getLightboxStageBounds() {
+  const lbRect = ui.lightbox.getBoundingClientRect();
+  const hasNote = ui.lightbox.classList.contains('has-image-note');
+  if (!hasNote) {
+    const box = ui.lightboxStage.getBoundingClientRect();
+    return {
+      hasNote: false,
+      maxStageW: box.width,
+      maxStageH: box.height,
+      availW: Math.max(80, box.width - 128),
+      availH: Math.max(80, box.height - 48)
+    };
+  }
+  const noteW = ui.lightboxNotePane ? ui.lightboxNotePane.getBoundingClientRect().width : 0;
+  const splitterW = ui.lightboxNoteSplitter ? ui.lightboxNoteSplitter.getBoundingClientRect().width : 12;
+  const maxStageW = Math.max(120, lbRect.width - 128 - splitterW - noteW);
+  const maxStageH = Math.max(120, lbRect.height - 32);
+  return {
+    hasNote: true,
+    maxStageW,
+    maxStageH,
+    availW: maxStageW,
+    availH: maxStageH
+  };
+}
+
+function syncLightboxStageWidth() {
+  if (!ui.lightboxStage) return;
+  const hasNote = ui.lightbox.classList.contains('has-image-note');
+  if (!hasNote) {
+    ui.lightboxStage.style.width = '';
+    return;
+  }
+  const { maxStageW } = getLightboxStageBounds();
+  if (!lbBaseW) {
+    ui.lightboxStage.style.width = Math.round(maxStageW) + 'px';
+    return;
+  }
+  const stageW = Math.min(maxStageW, Math.max(120, lbBaseW * lbZoom));
+  ui.lightboxStage.style.width = Math.round(stageW) + 'px';
+}
+
+function computeLightboxBaseSize() {
+  if (!state.lightbox || !ui.lightboxStage || !ui.lightboxImage) return false;
+  const natW = ui.lightboxImage.naturalWidth || 0;
+  const natH = ui.lightboxImage.naturalHeight || 0;
+  const { availW, availH } = getLightboxStageBounds();
+  if (!natW || !natH || !availW || !availH) return false;
+  const fit = Math.min(availW / natW, availH / natH, 1);
+  lbBaseW = natW * fit;
+  lbBaseH = natH * fit;
+  syncLightboxStageWidth();
+  return true;
+}
+
+function canPanLightbox() {
+  if (!lbBaseW || !lbBaseH || !ui.lightboxStage) return false;
+  const box = ui.lightboxStage.getBoundingClientRect();
+  return (lbBaseW * lbZoom > box.width + 1) || (lbBaseH * lbZoom > box.height + 1);
+}
+
 function applyLightboxTransform() {
-  if (lbZoom <= 1.001) {
-    lbZoom = 1;
+  if (!lbBaseW || !lbBaseH) {
+    syncLightboxStageWidth();
+    ui.lightboxImage.classList.remove('lb-sized', 'zoomed', 'dragging');
+    ui.lightboxImage.style.width = '';
+    ui.lightboxImage.style.height = '';
+    ui.lightboxImage.style.transform = '';
+    return;
+  }
+  syncLightboxStageWidth();
+  ui.lightboxImage.classList.add('lb-sized');
+  ui.lightboxImage.style.width = (lbBaseW * lbZoom).toFixed(1) + 'px';
+  ui.lightboxImage.style.height = (lbBaseH * lbZoom).toFixed(1) + 'px';
+  if (Math.abs(lbPanX) < 0.5 && Math.abs(lbPanY) < 0.5) {
     lbPanX = 0;
     lbPanY = 0;
     ui.lightboxImage.style.transform = '';
-    ui.lightboxImage.classList.remove('zoomed', 'dragging');
-    return;
+  } else {
+    ui.lightboxImage.style.transform = 'translate3d(' + lbPanX.toFixed(1) + 'px, ' + lbPanY.toFixed(1) + 'px, 0)';
   }
-  ui.lightboxImage.style.transform = 'translate(' + lbPanX.toFixed(1) + 'px, ' + lbPanY.toFixed(1) + 'px) scale(' + lbZoom.toFixed(4) + ')';
-  ui.lightboxImage.classList.add('zoomed');
-  ui.lightboxImage.classList.toggle('dragging', lbDragging);
+  const pannable = canPanLightbox();
+  ui.lightboxImage.classList.toggle('zoomed', pannable);
+  ui.lightboxImage.classList.toggle('dragging', pannable && lbDragging);
 }
 
-function resetLightboxZoom() {
-  lbZoom = 1;
+function resetLightboxZoom(targetZoom = getDefaultLightboxZoom()) {
+  lbZoom = Math.max(1, Math.min(8, targetZoom));
   lbPanX = 0;
   lbPanY = 0;
   lbDragging = false;
   lbDidDrag = false;
+  lbWheelZooming = false;
+  if (computeLightboxBaseSize() && lbZoom > 1.001) {
+    alignLightboxTop();
+  }
+  clampLightboxPan();
+  applyLightboxTransform();
+}
+
+export function stepLightboxZoom(dir) {
+  if (!state.lightbox) return;
+  const wasBase = lbZoom <= 1.001;
+  const step = lbZoom >= 2 - 1e-6 && dir > 0 ? 0.2 : (lbZoom > 2 + 1e-6 && dir < 0 ? 0.2 : 0.1);
+  const next = Math.max(1, Math.min(8, Math.round((lbZoom + dir * step) * 10) / 10));
+  lbWheelZooming = false;
+  if (state.lightboxMode === 'gallery') lbPageZoom = next;
+  if (next <= 1.001) {
+    resetLightboxZoom(1);
+    showLightboxZoomToast();
+    return;
+  }
+  if (!lbBaseW || !lbBaseH) computeLightboxBaseSize();
+  lbZoom = next;
+  if (wasBase) {
+    lbPanX = 0;
+    alignLightboxTop();
+  }
+  clampLightboxPan();
+  applyLightboxTransform();
+  showLightboxZoomToast();
+}
+
+export function resetLightboxToDefault() {
+  if (!state.lightbox) return;
+  if (state.lightboxMode === 'gallery') {
+    lbPageZoom = 1;
+    if (state.defaultImageScale !== 1) {
+      state.defaultImageScale = 1;
+      scheduleSave();
+    }
+  }
+  resetLightboxZoom(1);
+  showLightboxZoomToast();
+}
+
+function refreshLightboxLayout() {
+  if (!state.lightbox) return;
+  if (!computeLightboxBaseSize()) return;
+  clampLightboxPan();
   applyLightboxTransform();
 }
 
 function clampLightboxPan() {
-  const box = ui.lightbox.getBoundingClientRect();
-  const baseW = ui.lightboxImage.offsetWidth || 0;
-  const baseH = ui.lightboxImage.offsetHeight || 0;
-  const maxX = Math.max(0, (baseW * lbZoom - box.width) / 2 + box.width * 0.25);
-  const maxY = Math.max(0, (baseH * lbZoom - box.height) / 2 + box.height * 0.25);
+  syncLightboxStageWidth();
+  const box = (ui.lightboxStage || ui.lightbox).getBoundingClientRect();
+  const baseW = lbBaseW || ui.lightboxImage.offsetWidth || 0;
+  const baseH = lbBaseH || ui.lightboxImage.offsetHeight || 0;
+  const maxX = Math.max(0, (baseW * lbZoom - box.width) / 2);
+  const maxY = Math.max(0, (baseH * lbZoom - box.height) / 2);
   lbPanX = Math.max(-maxX, Math.min(maxX, lbPanX));
   lbPanY = Math.max(-maxY, Math.min(maxY, lbPanY));
 }
 
-function zoomLightboxAt(clientX, clientY, nextZoom) {
+function zoomLightboxAt(clientX, clientY, nextZoom, { notify = false, wheelArea = false } = {}) {
   const clamped = Math.max(1, Math.min(8, nextZoom));
+  if (!wheelArea && state.lightboxMode === 'gallery') {
+    lbPageZoom = clamped <= 1.001 ? 1 : clamped;
+  }
   if (clamped <= 1.001) {
-    resetLightboxZoom();
+    resetLightboxZoom(1);
+    if (notify) showLightboxZoomToast();
     return;
   }
-  const box = ui.lightbox.getBoundingClientRect();
+  if (!lbBaseW || !lbBaseH) computeLightboxBaseSize();
+  const box = (ui.lightboxStage || ui.lightbox).getBoundingClientRect();
   const cx = box.left + box.width / 2;
   const cy = box.top + box.height / 2;
   const dx = (clientX - cx - lbPanX) / lbZoom;
   const dy = (clientY - cy - lbPanY) / lbZoom;
   lbZoom = clamped;
+  lbWheelZooming = wheelArea;
   lbPanX = clientX - cx - dx * lbZoom;
   lbPanY = clientY - cy - dy * lbZoom;
   clampLightboxPan();
   applyLightboxTransform();
+  if (notify) showLightboxZoomToast();
 }
 
 function openLightbox() {
@@ -520,46 +1016,77 @@ function openLightbox() {
   state.lightboxMode = 'gallery';
   ui.lightbox.classList.remove('cover-mode');
   ui.lightbox.hidden = false;
+  pendingLbRestore = null;
   showLightbox();
+  saveCurrentPictureContext();
 }
 
 export function openCoverLightbox(path) {
   if (!path) return;
   hooks.hideAllMenus();
+  hideLightboxNotePane();
+  pendingLbRestore = null;
   state.lightbox = true;
   state.lightboxMode = 'cover';
   ui.lightbox.classList.add('cover-mode');
   ui.lightbox.hidden = false;
-  resetLightboxZoom();
+  lbBaseW = 0;
+  lbBaseH = 0;
+  resetLightboxZoom(1);
   ui.lightboxImage.src = mediaUrl(path);
   ui.lightboxImage.alt = t('pictures.coverAlt');
   updateFolderArrows();
 }
 
-function showLightbox() {
+function showLightbox({ preserveZoom = false } = {}) {
   const entry = state.entries[state.selectedIndex];
   if (!entry || entry.kind !== 'image') return;
-  resetLightboxZoom();
+  lbBaseW = 0;
+  lbBaseH = 0;
+  if (!preserveZoom) resetLightboxZoom(getDefaultLightboxZoom());
   ui.lightboxImage.src = mediaUrl(entry.path);
   ui.lightboxImage.alt = entry.name;
+  if (ui.lightboxImage.complete && ui.lightboxImage.naturalWidth) {
+    if (pendingLbRestore) {
+      const r = pendingLbRestore;
+      pendingLbRestore = null;
+      lbZoom = Math.max(1, Math.min(8, r.zoom));
+      lbPanX = r.panX || 0;
+      lbPanY = r.panY || 0;
+      computeLightboxBaseSize();
+      clampLightboxPan();
+      applyLightboxTransform();
+    } else if (!preserveZoom) {
+      resetLightboxZoom(getDefaultLightboxZoom());
+    }
+  }
   updateFolderArrows();
   refreshEdges();
+  syncLightboxNoteForEntry(entry, { createIfMissing: false, focus: false });
 }
 
-export function closeLightbox() {
+export function closeLightbox(options = {}) {
   if (!state.lightbox) return;
+  const preserveCtx = options.preserveContext === true;
+  hideLightboxZoomToast();
+  saveLightboxNoteNow();
+  hideLightboxNotePane();
+  pendingLbRestore = null;
   state.lightbox = false;
   state.lightboxMode = 'gallery';
   ui.lightbox.classList.remove('cover-mode');
   ui.lightbox.hidden = true;
-  resetLightboxZoom();
+  lbBaseW = 0;
+  lbBaseH = 0;
+  resetLightboxZoom(1);
   ui.lightboxImage.removeAttribute('src');
   updateFolderArrows();
   refreshEdges();
+  if (!preserveCtx) saveCurrentPictureContext();
 }
 
 export function updateFolderArrows() {
-  const show = !isTagFiltering() && !isAlbumMode() && !!state.dir && !state.dir.error && imagePositions().length === 0 && !state.lightbox && state.view === 'pictures';
+  const show = !isTagFiltering() && !isScopedPictureMode() && !!state.dir && !state.dir.error && imagePositions().length === 0 && !state.lightbox && state.view === 'pictures';
   ui.folderPrev.hidden = !show;
   ui.folderNext.hidden = !show;
 }
@@ -568,7 +1095,7 @@ async function refreshEdges() {
   const token = ++edgeToken;
   if (state.lightboxMode === 'cover') return;
   const filtering = isTagFiltering();
-  const album = isAlbumMode();
+  const album = isScopedPictureMode();
   const dir = state.dir?.path || '';
   const images = imagePositions();
   const pos = state.lightbox ? images.indexOf(state.selectedIndex) : -1;
@@ -609,11 +1136,12 @@ export async function stepLightbox(delta) {
       if (next >= 0 && next < images.length) {
         selectEntry(images[next], true);
         showLightbox();
+        saveCurrentPictureContext();
         document.querySelector('[data-entry="' + state.selectedIndex + '"]')?.scrollIntoView({ block: 'nearest' });
         return;
       }
     }
-    if (isTagFiltering() || isAlbumMode() || !state.dir?.path || state.dir.error) return;
+    if (isTagFiltering() || isScopedPictureMode() || !state.dir?.path || state.dir.error) return;
     const dir = state.dir.path;
     let neighbor = null;
     try {
@@ -691,6 +1219,7 @@ async function deleteImageFiles(paths) {
   if (!state.dir?.path) return;
   await openDirectory(state.dir.path, {
     record: false,
+    preserveAlbum: true,
     reveal: followEntry?.kind === 'image' ? follow : '',
     lightbox: inLightbox && !!follow,
     pickPaths: follow ? [follow] : []
@@ -714,6 +1243,11 @@ async function clipboardKind() {
 }
 
 function renderImageTagMenu() {
+  if (isAlbumMode()) {
+    ui.imageTagMenu.hidden = true;
+    ui.imageTagMenu.innerHTML = '';
+    return;
+  }
   const imagePaths = menuEntries.filter((e) => e.kind === 'image').map((e) => e.path);
   if (imagePaths.length === 0 || state.tags.length === 0) {
     ui.imageTagMenu.hidden = true;
@@ -742,7 +1276,13 @@ function showImageMenu(x, y, entries, kind) {
   const singleDir = !filtering && entries.length === 1 && entries[0].kind === 'dir';
   const singleFilteredImage = filtering && entries.length === 1 && entries[0].kind === 'image';
   const canPaste = !filtering && (kind === 'files' || kind === 'image') && !!state.dir?.path && !state.dir.error;
+  const canAddImageNote = isImageNoteCapable()
+    && !filtering
+    && entries.length === 1
+    && entries[0].kind === 'image'
+    && !(state.lightbox && ui.lightboxNotePane && !ui.lightboxNotePane.hidden);
 
+  if (ui.addImageNoteBtn) ui.addImageNoteBtn.hidden = !canAddImageNote;
   ui.newFolderBtn.hidden = filtering || paths.length > 0 || !state.dir?.path || !!state.dir.error;
   ui.renameFolderBtn.hidden = !singleDir;
   ui.revealInFolderBtn.hidden = !singleFilteredImage;
@@ -755,7 +1295,8 @@ function showImageMenu(x, y, entries, kind) {
   menuTargets = paths.slice();
   renderImageTagMenu();
 
-  const hasAny = !ui.newFolderBtn.hidden
+  const hasAny = (ui.addImageNoteBtn && !ui.addImageNoteBtn.hidden)
+    || !ui.newFolderBtn.hidden
     || !ui.renameFolderBtn.hidden
     || !ui.revealInFolderBtn.hidden
     || !ui.copyImageBtn.hidden
@@ -824,7 +1365,7 @@ function renameMenuFolder() {
           record: false,
           preserveAlbum: true,
           lightbox: false,
-          pickPaths: [newPath]
+          pickPaths: result.path ? [result.path] : []
         });
       }
       return null;
@@ -943,6 +1484,7 @@ export async function goParent() {
   }
   if (!state.dir?.path || state.dir.isRoot) return;
   if (isAlbumMode() && samePath(state.dir.path, state.albumPath)) return;
+  if (isImageListMode() && samePath(state.dir.path, state.imageListPath)) return;
   const parent = await bridge.getParent(state.dir.path);
   if (parent) await openDirectory(parent, { preserveAlbum: true });
 }
@@ -958,6 +1500,12 @@ export function bindPictureEvents() {
     }
   });
   ui.crumbs.addEventListener('click', (event) => {
+    const relBtn = event.target.closest('[data-crumb-path]');
+    if (relBtn) {
+      const path = relBtn.dataset.crumbPath;
+      if (path) openDirectory(path, { preserveAlbum: true });
+      return;
+    }
     const button = event.target.closest('[data-crumb]');
     if (!button || !state.dir?.crumbs) return;
     const crumb = state.dir.crumbs[Number(button.dataset.crumb)];
@@ -1127,23 +1675,123 @@ export function bindPictureEvents() {
     openLightbox();
   });
 
-  // Lightbox zoom, pan, and click
+  // Lightbox image load & stage resize tracking
+  ui.lightboxImage.addEventListener('load', () => {
+    if (!state.lightbox) return;
+    if (pendingLbRestore) {
+      const r = pendingLbRestore;
+      pendingLbRestore = null;
+      lbZoom = Math.max(1, Math.min(8, r.zoom));
+      lbPanX = r.panX || 0;
+      lbPanY = r.panY || 0;
+      computeLightboxBaseSize();
+      clampLightboxPan();
+      applyLightboxTransform();
+    } else {
+      if (computeLightboxBaseSize() && lbZoom > 1.001) {
+        alignLightboxTop();
+      }
+      clampLightboxPan();
+      applyLightboxTransform();
+    }
+  });
+
+  if (typeof ResizeObserver === 'function' && ui.lightbox) {
+    const lbResizeObserver = new ResizeObserver(() => {
+      if (state.lightbox) refreshLightboxLayout();
+    });
+    lbResizeObserver.observe(ui.lightbox);
+  }
+
+  // Lightbox close button, zoom toast & default scale sync
+  ui.lightboxClose?.addEventListener('click', () => closeLightbox());
+  ui.lightboxZoomOut?.addEventListener('click', () => stepLightboxZoom(-1));
+  ui.lightboxZoomIn?.addEventListener('click', () => stepLightboxZoom(1));
+  ui.lightboxZoomReset?.addEventListener('click', () => resetLightboxToDefault());
+  ui.lightboxZoomToast?.addEventListener('pointerenter', () => {
+    lbZoomToastHovered = true;
+    clearTimeout(lbZoomToastTimer);
+  });
+  ui.lightboxZoomToast?.addEventListener('pointerleave', () => {
+    lbZoomToastHovered = false;
+    scheduleHideLightboxZoomToast();
+  });
+  hooks.onDefaultImageScaleChanged = () => {
+    lbPageZoom = [1, 1.1, 1.2, 1.3].includes(state.defaultImageScale) ? state.defaultImageScale : 1;
+    if (state.lightbox && state.lightboxMode === 'gallery') {
+      resetLightboxZoom(getDefaultLightboxZoom());
+      showLightboxZoomToast();
+    }
+  };
+
+  // Resizable splitter between lightbox stage and note pane
+  if (ui.lightboxNoteSplitter) {
+    let splitDragging = false;
+    let splitStartX = 0;
+    let splitStartW = 0;
+    ui.lightboxNoteSplitter.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !ui.lightboxNotePane || ui.lightboxNotePane.hidden) return;
+      event.preventDefault();
+      splitDragging = true;
+      splitStartX = event.clientX;
+      splitStartW = ui.lightboxNotePane.getBoundingClientRect().width;
+      ui.lightboxNoteSplitter.classList.add('dragging');
+      ui.lightboxNoteSplitter.setPointerCapture(event.pointerId);
+    });
+    ui.lightboxNoteSplitter.addEventListener('pointermove', (event) => {
+      if (!splitDragging) return;
+      const dx = event.clientX - splitStartX;
+      const maxW = Math.max(260, Math.round(window.innerWidth * 0.55));
+      const nextW = Math.max(260, Math.min(maxW, splitStartW - dx));
+      ui.lightbox.style.setProperty('--lb-note-w', Math.round(nextW) + 'px');
+      refreshLightboxLayout();
+    });
+    const endSplitDrag = () => {
+      if (!splitDragging) return;
+      splitDragging = false;
+      ui.lightboxNoteSplitter.classList.remove('dragging');
+    };
+    ui.lightboxNoteSplitter.addEventListener('pointerup', endSplitDrag);
+    ui.lightboxNoteSplitter.addEventListener('pointercancel', endSplitDrag);
+  }
+
+  // Lightbox zoom (Ctrl+Wheel, or Wheel at original scale), page-like scroll (Wheel when page-zoomed), pan, and click
   ui.lightbox.addEventListener('wheel', (event) => {
     if (!state.lightbox) return;
+    if (ui.lightboxNotePane && event.target instanceof Node && ui.lightboxNotePane.contains(event.target)) return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+      zoomLightboxAt(event.clientX, event.clientY, lbZoom * factor, { notify: true, wheelArea: false });
+      return;
+    }
+    if (lbZoom <= 1.001 || lbWheelZooming) {
+      event.preventDefault();
+      const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+      zoomLightboxAt(event.clientX, event.clientY, lbZoom * factor, { notify: false, wheelArea: true });
+      return;
+    }
     event.preventDefault();
-    const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-    zoomLightboxAt(event.clientX, event.clientY, lbZoom * factor);
+    if (event.shiftKey && !event.deltaX) {
+      lbPanX -= event.deltaY;
+    } else {
+      lbPanX -= event.deltaX;
+      lbPanY -= event.deltaY;
+    }
+    clampLightboxPan();
+    applyLightboxTransform();
   }, { passive: false });
 
   ui.lightboxImage.addEventListener('dblclick', (event) => {
     if (!state.lightbox) return;
     event.preventDefault();
-    if (lbZoom > 1.01) resetLightboxZoom();
-    else zoomLightboxAt(event.clientX, event.clientY, 2.2);
+    const def = getDefaultLightboxZoom();
+    if (lbZoom > def + 0.05) resetLightboxZoom(def);
+    else zoomLightboxAt(event.clientX, event.clientY, Math.max(2.2, def * 1.6), { notify: false, wheelArea: def <= 1.001 });
   });
 
   ui.lightboxImage.addEventListener('pointerdown', (event) => {
-    if (!state.lightbox || event.button !== 0 || lbZoom <= 1.01) return;
+    if (!state.lightbox || event.button !== 0 || !canPanLightbox()) return;
     event.preventDefault();
     lbDragging = true;
     lbDidDrag = false;
@@ -1174,17 +1822,78 @@ export function bindPictureEvents() {
   ui.lightboxImage.addEventListener('pointerup', endLbDrag);
   ui.lightboxImage.addEventListener('pointercancel', endLbDrag);
 
-  ui.lightbox.addEventListener('click', (event) => {
-    if (lbDidDrag) {
-      lbDidDrag = false;
-      return;
-    }
-    if (event.target === ui.lightbox) closeLightbox();
+  ui.lightbox.addEventListener('click', () => {
+    if (lbDidDrag) lbDidDrag = false;
   });
   ui.lightboxPrev.addEventListener('click', () => stepLightbox(-1));
   ui.lightboxNext.addEventListener('click', () => stepLightbox(1));
   ui.folderPrev.addEventListener('click', () => stepLightbox(-1));
   ui.folderNext.addEventListener('click', () => stepLightbox(1));
+
+  ui.addImageNoteBtn?.addEventListener('click', async () => {
+    const entry = menuEntries[0];
+    hideImageMenu();
+    if (!entry || entry.kind !== 'image' || !isImageNoteCapable()) return;
+    const idx = state.entries.findIndex((e) => e.kind === 'image' && samePath(e.path, entry.path));
+    if (idx >= 0 && (!state.lightbox || state.selectedIndex !== idx)) {
+      selectEntry(idx, true);
+      state.selectedImage = entry.path;
+      state.lyricsBgReady = false;
+      resolveLyricsBackground();
+      state.lightbox = true;
+      state.lightboxMode = 'gallery';
+      ui.lightbox.classList.remove('cover-mode');
+      ui.lightbox.hidden = false;
+      resetLightboxZoom();
+      ui.lightboxImage.src = mediaUrl(entry.path);
+      ui.lightboxImage.alt = entry.name;
+      updateFolderArrows();
+      refreshEdges();
+    }
+    await syncLightboxNoteForEntry(entry, { createIfMissing: true, focus: true });
+  });
+
+  ui.lightboxNotePane?.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  ui.lightboxNotePane?.addEventListener('drop', async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const ctrl = ensureLightboxNoteController();
+    const st = ctrl?.getState();
+    if (!ctrl || !st?.rootDir || !st?.notePath) return;
+    const files = event.dataTransfer ? Array.from(event.dataTransfer.files || []) : [];
+    for (const file of files) {
+      if (!file.type || !file.type.startsWith('image/')) continue;
+      try {
+        const dataUrl = await readBlobAsDataUrl(file);
+        const raw = await bridge.notepadSaveImageData(st.rootDir, st.notePath, dataUrl);
+        const res = JSON.parse(raw || '{}');
+        if (res.ok && res.file && res.path) {
+          ctrl.insertImageBlockAtCaret(res.file, res.path);
+        }
+      } catch {
+        // Skip unreadable files.
+      }
+    }
+  });
+
+  window.addEventListener('blur', () => { saveLightboxNoteNow(); });
+  window.addEventListener('pagehide', () => { saveLightboxNoteNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveLightboxNoteNow();
+  });
+
+  hooks.onExternalLightboxNoteChange = async (data) => {
+    if (!lightboxNoteController || !state.lightbox || !data?.notePath) return;
+    if (data.sourceWindowId === windowId) return;
+    const st = lightboxNoteController.getState();
+    if (st.rootDir && st.notePath && samePath(st.notePath, data.notePath) && !st.dirty) {
+      await lightboxNoteController.loadNote(st.rootDir, st.notePath);
+    }
+  };
 
   ui.newFolderBtn.addEventListener('click', () => createMenuFolder());
   ui.renameFolderBtn.addEventListener('click', () => renameMenuFolder());
@@ -1221,10 +1930,26 @@ export function bindPictureEvents() {
   });
 
   document.addEventListener('contextmenu', async (event) => {
-    if (state.lightbox && state.lightboxMode === 'cover') return;
-    if (state.view !== 'pictures') return;
     const target = event.target instanceof Element ? event.target : null;
-    if (!target || target.closest('#imageMenu')) return;
+    if (!target) return;
+    if (state.lightbox) {
+      if (target.closest('#imageMenu') || target.closest('#lightboxNotePane')) return;
+      if (state.lightboxMode === 'gallery' && target.closest('#lightboxImage')) {
+        const entry = state.entries[state.selectedIndex];
+        if (entry?.kind !== 'image') return;
+        event.preventDefault();
+        showImageMenu(event.clientX, event.clientY, [entry], await clipboardKind());
+        return;
+      }
+      if ((target === ui.lightbox || target === ui.lightboxStage) && !target.closest('button, a, input')) {
+        event.preventDefault();
+        closeLightbox();
+        return;
+      }
+      if (state.lightboxMode === 'cover') return;
+    }
+    if (state.view !== 'pictures') return;
+    if (target.closest('#imageMenu')) return;
     const tile = target.closest('[data-entry]');
     if (tile && ui.pictureGrid.contains(tile)) {
       const index = Number(tile.dataset.entry);
@@ -1238,14 +1963,7 @@ export function bindPictureEvents() {
       showImageMenu(event.clientX, event.clientY, pickedEntries(), await clipboardKind());
       return;
     }
-    if (state.lightbox && state.lightboxMode === 'gallery' && target.closest('#lightboxImage')) {
-      const entry = state.entries[state.selectedIndex];
-      if (entry?.kind !== 'image') return;
-      event.preventDefault();
-      showImageMenu(event.clientX, event.clientY, [entry], await clipboardKind());
-      return;
-    }
-    const blank = target.closest('#pictureScroll, #lightbox');
+    const blank = target.closest('#pictureScroll');
     if (!blank || target.closest('button, a, input')) return;
     event.preventDefault();
     showImageMenu(event.clientX, event.clientY, [], await clipboardKind());

@@ -186,6 +186,19 @@ internal static class SettingsStore
         var sidebarSide = ReadString(incoming, "sidebarSide");
         if (sidebarSide is "left" or "right")
             root["sidebarSide"] = sidebarSide;
+
+        if (TryBool(incoming, "sidebarHidden", out var sidebarHidden))
+            root["sidebarHidden"] = sidebarHidden;
+
+        if (TryDouble(incoming, "defaultImageScale", out var imageScale))
+        {
+            var rounded = Math.Round(imageScale * 10.0) / 10.0;
+            if (rounded is 1.0 or 1.1 or 1.2 or 1.3)
+                root["defaultImageScale"] = rounded;
+        }
+
+        if (incoming["imageListStates"] is JsonObject imageListStates)
+            root["imageListStates"] = CleanImageListStates(imageListStates);
     }
 
     public static string ReadTheme()
@@ -227,6 +240,25 @@ internal static class SettingsStore
         {
             var root = TryRead() ?? new JsonObject();
             root["sidebarSide"] = normalized;
+            Write(root);
+        }
+    }
+
+    public static bool ReadSidebarHidden()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            return root != null && ReadBool(root, "sidebarHidden") == true;
+        }
+    }
+
+    public static void SaveSidebarHidden(bool hidden)
+    {
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["sidebarHidden"] = hidden;
             Write(root);
         }
     }
@@ -344,7 +376,8 @@ internal static class SettingsStore
             var folder = ReadString(entry, "folderPath");
             if (string.IsNullOrWhiteSpace(folder))
                 continue;
-            var kind = ReadString(entry, "kind") == "video" ? "video" : "audio";
+            var rawKind = ReadString(entry, "kind");
+            var kind = rawKind is "video" or "image" ? rawKind : "audio";
             if (!seen.Add(kind + "\n" + folder))
                 continue;
             var name = ReadString(entry, "name");
@@ -400,6 +433,32 @@ internal static class SettingsStore
             var cleaned = CleanStringList(arr, 200);
             if (cleaned.Count > 0)
                 result[kv.Key.Trim()] = cleaned;
+        }
+        return result;
+    }
+
+    private static JsonObject CleanImageListStates(JsonObject map)
+    {
+        var result = new JsonObject();
+        foreach (var kv in map)
+        {
+            if (result.Count >= 200)
+                break;
+            if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value is not JsonObject entry)
+                continue;
+            var rootPath = ReadString(entry, "rootPath") ?? "";
+            var currentDir = ReadString(entry, "currentDir") ?? "";
+            var selectedImage = ReadString(entry, "selectedImage") ?? "";
+            var lightbox = ReadBool(entry, "lightbox") == true;
+            if (string.IsNullOrWhiteSpace(rootPath) && string.IsNullOrWhiteSpace(currentDir) && string.IsNullOrWhiteSpace(selectedImage))
+                continue;
+            result[kv.Key.Trim()] = new JsonObject
+            {
+                ["rootPath"] = rootPath,
+                ["currentDir"] = currentDir,
+                ["selectedImage"] = selectedImage,
+                ["lightbox"] = lightbox
+            };
         }
         return result;
     }

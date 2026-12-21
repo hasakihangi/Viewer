@@ -1,7 +1,7 @@
 .lyrics-view {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 12;
   background: #1A1B1E;
   overflow: hidden;
 }
@@ -131,17 +131,17 @@
 }
 
 .word-card {
-  position: absolute;
+  position: fixed;
   right: 24px;
-  bottom: 18px;
-  z-index: 4;
-  width: min(340px, calc(100% - 48px));
-  max-height: calc(100% - 72px);
+  bottom: 72px;
+  z-index: 35;
+  width: min(340px, calc(100vw - 48px));
+  max-height: calc(100vh - 112px);
   overflow-y: auto;
   scrollbar-width: none;
   padding: 14px 16px 12px;
   border-radius: 14px;
-  background: rgba(18, 19, 22, 0.78);
+  background: rgba(18, 19, 22, 0.86);
   color: #fff;
   backdrop-filter: blur(16px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
@@ -237,7 +237,118 @@
   color: rgba(255, 255, 255, 0.72);
 }
 
-.dict-menu { min-width: 176px; max-width: 280px; }
+.dict-menu { min-width: 176px; max-width: 280px; overflow: visible; }
+
+.menu-sub-wrap {
+  position: relative;
+}
+
+.image-menu .menu-sub-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.menu-sub-arrow {
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+}
+
+.menu-sub-panel {
+  position: absolute;
+  top: -4px;
+  left: calc(100% + 4px);
+  min-width: 176px;
+  max-width: 260px;
+  display: none;
+  z-index: 40;
+}
+
+.menu-sub-wrap.flip-left .menu-sub-panel {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+.menu-sub-wrap:hover > .menu-sub-panel,
+.menu-sub-wrap:focus-within > .menu-sub-panel,
+.menu-sub-wrap.open > .menu-sub-panel {
+  display: flex;
+}
+
+.lyrics-note-toggle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 32px;
+  height: 64px;
+  border-radius: 8px;
+  background: rgba(20, 21, 24, 0.55);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+  transition: right 0.16s ease, background 0.12s ease;
+}
+
+.lyrics-note-toggle:hover {
+  background: rgba(20, 21, 24, 0.78);
+}
+
+.lyrics-note-toggle svg {
+  transition: transform 0.16s ease;
+}
+
+.lyrics-view.has-lyrics-note-open .lyrics-note-toggle {
+  right: calc(min(440px, 42vw) + 12px);
+}
+
+.lyrics-view.has-lyrics-note-open .lyrics-note-toggle svg {
+  transform: rotate(180deg);
+}
+
+.lyrics-note-pane {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 42vw);
+  min-width: 300px;
+  z-index: 5;
+  background: var(--surface);
+  color: var(--text);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  user-select: text;
+}
+
+.lyrics-note-pane .notepad-editor {
+  flex: 1;
+  min-height: 100%;
+  padding: 22px 24px 48px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lyrics-note-pane .notepad-tail {
+  display: none;
+}
+
+.lyrics-view.has-lyrics-note-open .lyrics-scroll {
+  padding-right: min(440px, 42vw);
+}
+
+.lyrics-view.has-lyrics-note-open ~ .word-card,
+body.has-lyrics-note-open .word-card {
+  right: calc(min(440px, 42vw) + 24px);
+}
 
 .dict-note {
   margin: 0;

@@ -123,16 +123,7 @@ public sealed class DictionaryCatalog : IDisposable
 
                 if (!_lines.TryGet(line.Text, out var spans))
                 {
-                    var analysis = _analyzer.Analyze(line.Text, LookupMerged, false);
-                    spans = analysis.ClickableTokens
-                        .Select(token => new WordSpan(
-                            token.Start,
-                            token.Length,
-                            token.Surface,
-                            token.BaseForm,
-                            token.ReadingHiragana,
-                            token.PartOfSpeech))
-                        .ToList();
+                    spans = _analyzer.AnalyzeSpans(line.Text, WordExists).ToList();
                     _lines.Set(line.Text, spans);
                 }
 
@@ -150,6 +141,15 @@ public sealed class DictionaryCatalog : IDisposable
             var groups = GroupsFor(baseForm, reading);
             if (groups.Count == 0 && !string.Equals(surface, baseForm, StringComparison.Ordinal))
                 groups = GroupsFor(surface, reading);
+            if (groups.Count == 0 && !string.IsNullOrWhiteSpace(surface))
+            {
+                foreach (var candidate in Deinflector.Candidates(surface))
+                {
+                    groups = GroupsFor(candidate, "");
+                    if (groups.Count > 0)
+                        break;
+                }
+            }
             return new WordDetail(surface ?? "", baseForm ?? "", reading ?? "", groups);
         }
     }
@@ -164,6 +164,18 @@ public sealed class DictionaryCatalog : IDisposable
             _analyzer?.Dispose();
             _analyzer = null;
         }
+    }
+
+    private bool WordExists(string word)
+    {
+        if (string.IsNullOrWhiteSpace(word))
+            return false;
+        foreach (var dict in _open)
+        {
+            if (dict.Exists(word))
+                return true;
+        }
+        return false;
     }
 
     private IReadOnlyList<WordEntry> LookupMerged(string word, string? reading)
@@ -281,7 +293,10 @@ public sealed class DictionaryCatalog : IDisposable
         private readonly SqliteCommand _cmd;
         private readonly SqliteParameter _word;
         private readonly SqliteParameter _reading;
+        private readonly SqliteCommand _existsCmd;
+        private readonly SqliteParameter _existsWord;
         private readonly Dictionary<string, List<WordEntry>> _cache = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _existsCache = new(StringComparer.Ordinal);
 
         public string Id { get; }
         public string Name { get; }
@@ -306,6 +321,30 @@ public sealed class DictionaryCatalog : IDisposable
                 """;
             _word = _cmd.Parameters.Add("$word", SqliteType.Text);
             _reading = _cmd.Parameters.Add("$reading", SqliteType.Text);
+
+            _existsCmd = _conn.CreateCommand();
+            _existsCmd.CommandText = """
+                SELECT 1
+                FROM entries
+                WHERE expression = $word OR reading = $word
+                LIMIT 1;
+                """;
+            _existsWord = _existsCmd.Parameters.Add("$word", SqliteType.Text);
+        }
+
+        public bool Exists(string word)
+        {
+            if (string.IsNullOrWhiteSpace(word))
+                return false;
+            if (_existsCache.TryGetValue(word, out bool hit))
+                return hit;
+
+            _existsWord.Value = word;
+            bool exists = _existsCmd.ExecuteScalar() is not null;
+            if (_existsCache.Count > 40000)
+                _existsCache.Clear();
+            _existsCache[word] = exists;
+            return exists;
         }
 
         public List<WordEntry> Find(string word, string reading)
@@ -333,6 +372,7 @@ public sealed class DictionaryCatalog : IDisposable
 
         public void Dispose()
         {
+            _existsCmd.Dispose();
             _cmd.Dispose();
             _conn.Dispose();
         }

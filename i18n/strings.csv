@@ -26,8 +26,8 @@ sidebar.emptyTags,点击 + 新建标签,Click + to create a tag,「+」をクリ
 sidebar.renameTagAria,重命名标签,Rename tag,タグ名を変更
 sidebar.rename,重命名,Rename,名前の変更
 sidebar.deleteTagAria,删除标签,Delete tag,タグを削除
-sidebar.playlists,播放列表,Playlists,プレイリスト
-sidebar.emptyPlaylists,拖入文件夹以建立播放列表,Drop a folder to create a playlist,フォルダをドロップしてプレイリストを作成
+sidebar.playlists,列表,Lists,リスト
+sidebar.emptyPlaylists,拖入文件夹以建立列表,Drop a folder to create a list,フォルダをドロップしてリストを作成
 sidebar.dragReorder,拖动排序,Drag to reorder,ドラッグして並び替え
 sidebar.remove,移除,Remove,削除
 sidebar.removeTitle,只从 Viwer 移除，不删除文件,Remove from Viwer only (keeps files),Viwer からのみ削除（ファイルは削除しません）
@@ -55,6 +55,7 @@ pictures.createFolderFailed,无法创建文件夹,Unable to create folder,フォ
 pictures.renameFolderTitle,重命名文件夹,Rename Folder,フォルダ名の変更
 pictures.renameFolderPlaceholder,输入新的文件夹名称,Enter new folder name,新しいフォルダ名を入力
 pictures.actionFailed,操作失败,Operation failed,操作に失敗しました
+pictures.menuAddNote,添加笔记,Add Note,ノートを追加
 pictures.menuNewFolder,新建文件夹,New Folder,新規フォルダ
 pictures.menuRevealInFolder,在所在文件夹中查看,Show in Folder,フォルダで表示
 pictures.menuCopy,复制,Copy,コピー
@@ -131,6 +132,9 @@ lyrics.dictImport,导入词典…,Import Dictionary…,辞書をインポート�
 lyrics.dictImportTitle,导入词典,Import Dictionary,辞書をインポート
 lyrics.dictImportFilter,词典文件 (*.zip;*.json;*.db)|*.zip;*.json;*.db|所有文件 (*.*)|*.*,Dictionary files (*.zip;*.json;*.db)|*.zip;*.json;*.db|All files (*.*)|*.*,辞書ファイル (*.zip;*.json;*.db)|*.zip;*.json;*.db|すべてのファイル (*.*)|*.*
 lyrics.speechLabel,语音,Speech,音声
+lyrics.dictSpeechMenu,词典语音,Dictionary Speech,辞書音声
+lyrics.addNote,添加笔记,Add Note,ノートを追加
+lyrics.openNote,打开笔记,Open Note,ノートを開く
 lyrics.speakTitle,朗读发音,Pronounce,発音を読み上げ
 lyrics.noVoice,没有可用的日语语音,No Japanese voice available,利用可能な日本語音声がありません
 lyrics.speechMissingWarning,未检测到可用的系统日语语音，请在 Windows「设置 → 时间和语言 → 语言和区域 → 日语」安装语音。,No Japanese system voice detected. Please install one in Windows Settings → Time & language → Language & region → Japanese.,日本語のシステム音声が見つかりません。Windows の「設定 → 時刻と言語 → 言語と地域 → 日本語」から音声をインストールしてください。
@@ -182,7 +186,7 @@ notepad.targetExists,目标名称已存在,Target name already exists,対象の�
 notepad.moveExists,目标位置已存在同名项目,An item with the same name already exists at the destination,移動先に同じ名前の項目が既に存在します
 notepad.moveIntoSelf,不能移动到自身子目录,Cannot move into its own subfolder,自身のサブフォルダには移動できません
 notepad.moveFailed,移动失败,Move failed,移動に失敗しました
-notepad.menuPopout,小窗打开,Open in Popup,ポップアップで開く
+notepad.menuPopout,在新窗口打开,Open in New Window,新しいウィンドウで開く
 notepad.menuPin,置顶,Pin,ピン留め
 notepad.menuUnpin,取消置顶,Unpin,ピン留め解除
 notepad.menuCopyPath,复制路径,Copy Path,パスをコピー
@@ -198,6 +202,7 @@ notepad.codePlaceholder,输入代码…,Enter code…,コードを入力…
 sidebar.newAlbum,新建相册,New Album,新規アルバム
 notepad.copiedInternal,已复制内容与 {n} 张图片（仅内部粘贴）,Copied text and {n} images (internal paste only),テキストと {n} 枚の画像をコピーしました（アプリ内貼り付け用）
 notepad.menuCopyToClipboard,复制到剪贴板,Copy to Clipboard,クリップボードにコピー
+titlebar.moveToNewWindow,移动到新建窗口,Move to New Window,新しいウィンドウに移動
 notepad.newAlbumTitle,新建相册,New Album,新規アルバム
 notepad.newAlbumPlaceholder,输入相册名称,Enter album name,アルバム名を入力
 notepad.albumExists,同名相册已存在,An album with this name already exists,同じ名前のアルバムが既に存在します
@@ -232,6 +237,8 @@ settings.iconCustom,已自定义图标,Custom icon active,カスタムアイコ�
 settings.iconDefault,默认图标,Default icon,デフォルトアイコン
 titlebar.sidebarLeft,侧边栏移至右侧,Move sidebar to right,サイドバーを右へ移動
 titlebar.sidebarRight,侧边栏移至左侧,Move sidebar to left,サイドバーを左へ移動
+titlebar.sidebarHideHint,右键隐藏侧边栏,Right-click to hide sidebar,右クリックでサイドバーを非表示
+titlebar.sidebarShowHint,右键显示侧边栏,Right-click to show sidebar,右クリックでサイドバーを表示
 settings.adjustIcon,调整区域,Adjust Area,範囲を調整
 settings.cropTitle,剪裁和旋转,Crop & Rotate,切り抜きと回転
 settings.rotate,旋转,Rotate,回転
@@ -248,3 +255,8 @@ annotate.selectTool,选择 / 移动,Select / Move,選択 / 移動
 annotate.rectTool,绘制矩形框,Draw Rectangle,四角形を描画
 annotate.borderColor,边框,Border,枠線
 annotate.deleteBox,删除选中框 (Delete),Delete Selected (Delete),選択枠を削除 (Delete)
+settings.defaultImageScale,默认图片倍率,Default Image Scale,デフォルト画像倍率
+pictures.closeLightbox,关闭,Close,閉じる
+pictures.defaultScaleTitle,默认图片倍率,Default image scale,デフォルト画像倍率
+notepad.menuCutToClipboard,剪切到剪贴板,Cut to Clipboard,クリップボードに切り取り
+pictures.zoomReset,重置,Reset,リセット

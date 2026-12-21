@@ -1,8 +1,9 @@
 import { t } from './i18n.js';
 import {
-  bridge, ui, audio, screen, state, coverCache, hooks,
+  bridge, ui, audio, screen, state, coverCache, hooks, windowId,
   activeMedia, currentTrack, samePath, esc, mediaUrl, formatLyricStamp, positionPopup, saveNow
 } from './state.js';
+import { createNotepadController } from './notepad/editor.js';
 
 let coverToken = 0;
 let lyricsToken = 0;
@@ -19,7 +20,102 @@ let scrollAnchorRatio = 0.2;
 let lookupToken = 0;
 let wordToken = 0;
 let dictChain = Promise.resolve();
+let wordCardBound = false;
+
+function emitDictChanged() {
+  window.dispatchEvent(new CustomEvent('viwer:dict-changed'));
+}
 let lastBottomLyricKey = '';
+let lyricsNoteController = null;
+let lyricsNoteGen = 0;
+let lyricsNoteExists = false;
+let lyricsNoteOpen = false;
+let lyricsNoteLoadedPath = '';
+
+function getTrackFolder(trackPath) {
+  if (!trackPath) return '';
+  return String(trackPath).replace(/[\\/][^\\/]+$/, '');
+}
+
+function ensureLyricsNoteController() {
+  if (lyricsNoteController || !ui.lyricsNoteEditor) return lyricsNoteController;
+  lyricsNoteController = createNotepadController({
+    editor: ui.lyricsNoteEditor,
+    tail: ui.lyricsNoteTail,
+    toastEl: ui.lyricsNoteToast,
+    sourceWindowId: windowId,
+    isPlainText: () => true
+  });
+  lyricsNoteController.bind();
+  return lyricsNoteController;
+}
+
+async function saveLyricsNoteNow() {
+  if (!lyricsNoteController) return;
+  try {
+    await lyricsNoteController.saveNowAsync();
+  } catch {
+    // ignore
+  }
+}
+
+function updateLyricsNoteChrome() {
+  const showToggle = lyricsNoteExists && !!currentTrack();
+  const showPane = showToggle && lyricsNoteOpen;
+  if (ui.lyricsNoteToggle) ui.lyricsNoteToggle.hidden = !showToggle;
+  if (ui.lyricsNotePane) ui.lyricsNotePane.hidden = !showPane;
+  ui.viewLyrics?.classList.toggle('has-lyrics-note-open', showPane);
+  document.body.classList.toggle('has-lyrics-note-open', showPane && state.view === 'lyrics');
+}
+
+async function syncLyricsNoteForTrack(track, { createIfMissing = false, open = lyricsNoteOpen, focus = false } = {}) {
+  const gen = ++lyricsNoteGen;
+  await saveLyricsNoteNow();
+  if (gen !== lyricsNoteGen) return;
+
+  const folder = track?.path ? getTrackFolder(track.path) : '';
+  if (!track?.path || !folder || !ui.lyricsNotePane) {
+    lyricsNoteExists = false;
+    lyricsNoteLoadedPath = '';
+    updateLyricsNoteChrome();
+    return;
+  }
+
+  let res = null;
+  try {
+    const raw = createIfMissing
+      ? await bridge.notepadEnsurePlainImageNote(folder, track.path)
+      : await bridge.notepadImageNoteInfo(folder, track.path);
+    res = JSON.parse(raw || '{}');
+  } catch {
+    res = null;
+  }
+  if (gen !== lyricsNoteGen) return;
+
+  lyricsNoteExists = createIfMissing
+    ? !!(res?.ok && res?.notePath)
+    : !!(res?.ok && res?.exists && res?.notePath);
+
+  if (!lyricsNoteExists) {
+    lyricsNoteLoadedPath = '';
+    updateLyricsNoteChrome();
+    return;
+  }
+
+  if (open) lyricsNoteOpen = true;
+  updateLyricsNoteChrome();
+
+  if (lyricsNoteOpen) {
+    const ctrl = ensureLyricsNoteController();
+    if (!ctrl) return;
+    if (!samePath(lyricsNoteLoadedPath, res.notePath)) {
+      await ctrl.loadNote(folder, res.notePath);
+      if (gen !== lyricsNoteGen) return;
+      lyricsNoteLoadedPath = res.notePath;
+    }
+    if (focus) ctrl.focusEnd();
+  }
+}
 
 function setCssVar(name, value) {
   if (value === undefined || value === null || value === '') return;
@@ -102,11 +198,73 @@ export async function loadLyrics(track) {
   state.activeLyric = -1;
   if (state.view === 'lyrics' && state.queue.kind !== 'video') renderLyrics();
   updateBottomLyrics(true);
+  syncLyricsNoteForTrack(track, { open: lyricsNoteOpen });
+}
+
+function parseSrtTimestamp(stamp) {
+  const m = String(stamp || '').trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const sec = Number(m[3]);
+  const msPart = m[4].padEnd(3, '0').slice(0, 3);
+  const ms = (h * 3600 + min * 60 + sec) * 1000 + Number(msPart);
+  return { ms, time: ms / 1000 };
+}
+
+function parseSrtLyrics(source) {
+  const normalized = source.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const blocks = normalized.split(/\n{2,}/);
+  const raw = [];
+  let order = 0;
+  for (const block of blocks) {
+    const rows = block.split('\n').map((r) => r.trim()).filter((r) => r.length > 0);
+    if (rows.length < 2) continue;
+    let timeIdx = -1;
+    let start = null;
+    for (let i = 0; i < Math.min(rows.length, 2); i++) {
+      const m = rows[i].match(/^(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})/);
+      if (m) {
+        timeIdx = i;
+        start = parseSrtTimestamp(m[1]);
+        break;
+      }
+    }
+    if (timeIdx < 0 || !start) continue;
+    const texts = rows.slice(timeIdx + 1)
+      .map((line) => line.replace(/<[^>]+>/g, '').replace(/\{\\[^}]+\}/g, '').trim())
+      .filter((line) => line.length > 0);
+    if (texts.length === 0) continue;
+    raw.push({
+      time: start.time,
+      ms: start.ms,
+      text: texts[0],
+      translation: texts.slice(1).join('\n'),
+      order: order++
+    });
+  }
+  raw.sort((a, b) => a.ms - b.ms || a.order - b.order);
+  const lines = [];
+  for (const item of raw) {
+    const last = lines[lines.length - 1];
+    if (last && last.ms === item.ms) {
+      if (!last.translation) last.translation = item.text;
+      else if (item.text) last.translation += '\n' + item.text;
+      if (item.translation) last.translation += (last.translation ? '\n' : '') + item.translation;
+    } else {
+      lines.push({ time: item.time, ms: item.ms, text: item.text, translation: item.translation });
+    }
+  }
+  const hasTranslation = lines.some((line) => !!line.translation);
+  return lines.length ? { mode: 'timed', lines, hasTranslation } : { mode: 'empty' };
 }
 
 export function parseLyrics(text) {
   const source = String(text || '').replace(/^\uFEFF/, '');
   if (!source.trim()) return { mode: 'empty' };
+  if (/\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/.test(source)) {
+    return parseSrtLyrics(source);
+  }
   const raw = [];
   const plain = [];
   let offset = 0;
@@ -283,6 +441,7 @@ export function renderLyrics() {
   renderLyricsMeta();
   const parsed = state.lyricsParsed || { mode: 'empty' };
   renderTimedBody('audio:' + track.path, parsed, t('lyrics.noLyrics'));
+  syncLyricsNoteForTrack(track, { open: lyricsNoteOpen });
 }
 
 export function renderSubtitleReader() {
@@ -300,6 +459,7 @@ export function renderSubtitleReader() {
   const model = buildSubtitleModel();
   const cacheKey = 'video:' + track.path + '|' + (state.subtitleChoice || '') + '|' + (state.secondarySubtitleChoice || '');
   renderTimedBody(cacheKey, model, t('lyrics.noSubtitleSelected'));
+  syncLyricsNoteForTrack(track, { open: lyricsNoteOpen });
 }
 
 function lyricVisibility(el) {
@@ -578,13 +738,23 @@ export function scheduleLyricLookup() {
 }
 
 function renderDictMenu() {
-  const parts = ['<div class="menu-label">' + esc(t('lyrics.dictLabel')) + '</div>'];
+  const parts = [];
+  if (currentTrack()) {
+    const label = lyricsNoteExists ? t('lyrics.openNote') : t('lyrics.addNote');
+    parts.push('<button type="button" data-lyrics-note="1">' + esc(label) + '</button>');
+    parts.push('<div class="menu-sep"></div>');
+  }
+  parts.push('<div class="menu-label">' + esc(t('lyrics.dictLabel')) + '</div>');
   if (!state.dictCatalog.length && !state.dictBuilding.length) {
     parts.push('<p class="dict-note">' + esc(t('lyrics.dictEmpty')) + '</p>');
   } else {
+    const multiEnabled = state.enabledDictionaries.length > 1;
     for (const dict of state.dictCatalog) {
-      const on = state.enabledDictionaries.includes(dict.id);
-      const mark = state.dictLoading && on ? '…' : (on ? '✓' : '');
+      const orderIdx = state.enabledDictionaries.indexOf(dict.id);
+      const on = orderIdx >= 0;
+      const mark = state.dictLoading && on
+        ? '…'
+        : (on ? (multiEnabled ? String(orderIdx + 1) : '✓') : '');
       parts.push('<button type="button" class="menu-check-item" data-dict="' + esc(dict.id) + '" role="menuitemcheckbox" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + mark + '</span><span class="menu-check-text">' + esc(dict.name || dict.id) + '</span></button>');
     }
   }
@@ -599,11 +769,16 @@ function renderDictMenu() {
 
   if (state.speechVoices.length > 1) {
     parts.push('<div class="menu-sep"></div>');
-    parts.push('<div class="menu-label">' + esc(t('lyrics.speechLabel')) + '</div>');
-    for (const voice of state.speechVoices) {
+    const voiceButtons = state.speechVoices.map((voice) => {
       const on = voice.id === state.speechVoiceId;
-      parts.push('<button type="button" class="menu-check-item" data-voice-id="' + esc(voice.id) + '" role="menuitemradio" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + (on ? '✓' : '') + '</span><span class="menu-check-text">' + esc(voice.name) + '</span></button>');
-    }
+      return '<button type="button" class="menu-check-item" data-voice-id="' + esc(voice.id) + '" role="menuitemradio" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + (on ? '✓' : '') + '</span><span class="menu-check-text">' + esc(voice.name) + '</span></button>';
+    }).join('');
+    parts.push(
+      '<div class="menu-sub-wrap">'
+      + '<button type="button" class="menu-sub-trigger" data-voice-submenu="1"><span>' + esc(t('lyrics.dictSpeechMenu')) + '</span><span class="menu-sub-arrow" aria-hidden="true">▸</span></button>'
+      + '<div class="image-menu menu-sub-panel">' + voiceButtons + '</div>'
+      + '</div>'
+    );
   }
 
   ui.dictMenu.innerHTML = parts.join('');
@@ -645,6 +820,7 @@ async function applyEnabledDictionaries(ids, { persist = true } = {}) {
   }
   if (!ui.dictMenu.hidden) renderDictMenu();
   scheduleLyricLookup();
+  emitDictChanged();
 }
 
 function toggleDictionary(id) {
@@ -724,13 +900,18 @@ function speakText(text) {
   bridge.speakWord(text).catch(() => {});
 }
 
-function showDictMenu(x, y) {
+export function showDictMenu(x, y) {
   hooks.hideAllMenus();
   renderDictMenu();
   positionPopup(ui.dictMenu, x, y);
+  const subWrap = ui.dictMenu.querySelector('.menu-sub-wrap');
+  if (subWrap) {
+    const rect = ui.dictMenu.getBoundingClientRect();
+    subWrap.classList.toggle('flip-left', rect.right + 200 > window.innerWidth);
+  }
 }
 
-async function showWord(button) {
+export async function showWord(button) {
   const token = ++wordToken;
   const surface = button.dataset.surface || '';
   const baseForm = button.dataset.base || surface;
@@ -865,7 +1046,61 @@ export function updateBottomLyrics(force = false) {
   ui.bottomLyricsSub.hidden = !subText;
 }
 
+export function bindWordCardAndDictMenu() {
+  if (wordCardBound) return;
+  wordCardBound = true;
+
+  ui.wordCardClose?.addEventListener('click', () => dismissWordCard());
+
+  ui.wordCardBody?.addEventListener('click', (event) => {
+    const speakBtn = event.target.closest('.word-speak-btn');
+    if (!speakBtn || speakBtn.disabled) return;
+    speakText(speakBtn.dataset.speak || '');
+  });
+
+  ui.dictMenu?.addEventListener('click', (event) => {
+    const noteBtn = event.target.closest('[data-lyrics-note]');
+    if (noteBtn) {
+      hideDictMenu();
+      const track = currentTrack();
+      if (track) syncLyricsNoteForTrack(track, { createIfMissing: true, open: true, focus: true });
+      return;
+    }
+    const subTrigger = event.target.closest('[data-voice-submenu]');
+    if (subTrigger) {
+      event.stopPropagation();
+      const wrap = subTrigger.closest('.menu-sub-wrap');
+      if (wrap) wrap.classList.toggle('open');
+      return;
+    }
+    const dictBtn = event.target.closest('[data-dict]');
+    if (dictBtn) {
+      toggleDictionary(dictBtn.dataset.dict);
+      return;
+    }
+    const voiceBtn = event.target.closest('[data-voice-id]');
+    if (voiceBtn) {
+      selectVoice(voiceBtn.dataset.voiceId);
+      return;
+    }
+    const importBtn = event.target.closest('[data-dict-import]');
+    if (importBtn) {
+      hideDictMenu();
+      bridge.importDictionaries().catch(() => {});
+    }
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!ui.wordCard || ui.wordCard.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (ui.wordCard.contains(target) || (target instanceof Element && target.closest('.lyric-word, .np-dict-word'))) return;
+    dismissWordCard();
+  });
+}
+
 export function bindLyricsEvents() {
+  bindWordCardAndDictMenu();
   ui.stageCollapseBtn.addEventListener('click', () => {
     if (state.queue.kind === 'video' && state.subtitleReading) {
       hooks.exitSubtitleReading();
@@ -883,14 +1118,6 @@ export function bindLyricsEvents() {
       const el = nodes[state.activeLyric];
       if (el && !lyricVisibility(el).inView) scrollLyricToFifth(el, false);
     }
-  });
-
-  ui.wordCardClose.addEventListener('click', () => dismissWordCard());
-
-  ui.wordCardBody.addEventListener('click', (event) => {
-    const speakBtn = event.target.closest('.word-speak-btn');
-    if (!speakBtn || speakBtn.disabled) return;
-    speakText(speakBtn.dataset.speak || '');
   });
 
   ui.lyricsBody.addEventListener('click', (event) => {
@@ -932,6 +1159,7 @@ export function bindLyricsEvents() {
 
   ui.viewLyrics.addEventListener('contextmenu', (event) => {
     if (state.view !== 'lyrics') return;
+    if (event.target instanceof Element && event.target.closest('#lyricsNotePane')) return;
     const selection = window.getSelection();
     const text = selection ? selection.toString() : '';
     if (text && selection.rangeCount) {
@@ -948,30 +1176,22 @@ export function bindLyricsEvents() {
     showDictMenu(event.clientX, event.clientY);
   });
 
-  ui.dictMenu.addEventListener('click', (event) => {
-    const dictBtn = event.target.closest('[data-dict]');
-    if (dictBtn) {
-      toggleDictionary(dictBtn.dataset.dict);
-      return;
-    }
-    const voiceBtn = event.target.closest('[data-voice-id]');
-    if (voiceBtn) {
-      selectVoice(voiceBtn.dataset.voiceId);
-      return;
-    }
-    const importBtn = event.target.closest('[data-dict-import]');
-    if (importBtn) {
-      hideDictMenu();
-      bridge.importDictionaries().catch(() => {});
+  ui.lyricsNoteToggle?.addEventListener('click', async () => {
+    const nextOpen = !lyricsNoteOpen;
+    if (!nextOpen) await saveLyricsNoteNow();
+    lyricsNoteOpen = nextOpen;
+    const track = currentTrack();
+    if (lyricsNoteOpen && track) {
+      await syncLyricsNoteForTrack(track, { open: true, focus: false });
+    } else {
+      updateLyricsNoteChrome();
     }
   });
 
-  document.addEventListener('pointerdown', (event) => {
-    if (ui.wordCard.hidden) return;
-    const target = event.target;
-    if (!(target instanceof Node)) return;
-    if (ui.wordCard.contains(target) || (target instanceof Element && target.closest('.lyric-word'))) return;
-    dismissWordCard();
+  window.addEventListener('blur', () => { saveLyricsNoteNow(); });
+  window.addEventListener('pagehide', () => { saveLyricsNoteNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveLyricsNoteNow();
   });
 
   ui.copyTextBtn.addEventListener('click', () => {

@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { bridge, ui, state, hooks, samePath, baseName, esc, saveNow, scheduleSave as scheduleSettingsSave } from './state.js';
+import { bridge, ui, state, hooks, windowId, samePath, baseName, esc, saveNow, scheduleSave as scheduleSettingsSave } from './state.js';
 import { openInputModal, openAlbum, isDraggingPicture, getDraggedPicturePaths, clearDraggedPicturePaths } from './pictures.js';
 import { createNotepadController } from './notepad/editor.js';
 import {
@@ -378,12 +378,23 @@ export async function handleNoteTabAction(data) {
   return handleNoteTabActionCore(data, {
     saveNotepadNow,
     openNote,
+    openAlbumTab,
     updateMainViewVisibility,
     markActiveNoteInTree,
     clearActiveNote: async () => {
       if (mainController) await mainController.loadNote('', '');
     }
   });
+}
+
+async function openAlbumTab(albumPath) {
+  if (!albumPath) return;
+  ensureNoteTab(albumPath);
+  hooks.showView('pictures');
+  await openAlbum(albumPath);
+  saveNow();
+  markActiveAlbumInTree();
+  syncNoteTabs();
 }
 
 async function openNote(notePath) {
@@ -547,6 +558,12 @@ function promptRenameTarget(targetPath, currentName, isFolder, isAlbum = false) 
       }
       const metaChanged = rewriteTreeMetadataOnRename(targetPath, res.path, isFolder);
       const tabsChanged = rewriteNoteTabsOnRename(targetPath, res.path, isFolder);
+      if (isAlbum && samePath(state.albumPath, targetPath)) {
+        state.albumPath = res.path;
+        if (state.view === 'pictures') await openAlbum(res.path);
+      } else if (isFolder && state.albumPath && norm(state.albumPath).startsWith(norm(targetPath) + '/')) {
+        state.albumPath = res.path + state.albumPath.slice(targetPath.length);
+      }
       if (!isFolder && samePath(state.notepadLastNotePath, targetPath)) {
         state.notepadLastNotePath = res.path;
         await saveNow();
@@ -578,6 +595,10 @@ async function deleteTarget(targetPath, isFolder) {
   if (!res.ok) return;
   const metaChanged = pruneTreeMetadataOnDelete(targetPath, isFolder);
   const tabsChanged = pruneNoteTabsOnDelete(targetPath, isFolder);
+  if (samePath(state.albumPath, targetPath) || (isFolder && norm(state.albumPath).startsWith(norm(targetPath) + '/'))) {
+    state.albumPath = '';
+    if (state.view === 'pictures') hooks.showView('notepad');
+  }
   if ((!isFolder && samePath(state.notepadLastNotePath, targetPath))
       || (isFolder && norm(state.notepadLastNotePath).startsWith(norm(targetPath) + '/'))) {
     state.notepadLastNotePath = '';
@@ -610,11 +631,12 @@ export async function saveNotepadNow() {
 
 export async function onExternalNoteChange(data) {
   if (!mainController || !data || !data.notePath) return;
-  if (data.sourceWindowId === 'main') return;
+  if (data.sourceWindowId === windowId) return;
   const st = mainController.getState();
   if (st.rootDir && st.notePath && samePath(st.notePath, data.notePath) && !st.dirty) {
     await mainController.loadNote(st.rootDir, st.notePath);
   }
+  hooks.onExternalLightboxNoteChange?.(data);
 }
 
 export function bindNotepadEvents() {
@@ -622,6 +644,7 @@ export function bindNotepadEvents() {
 
   hooks.markActiveAlbumInTree = markActiveAlbumInTree;
   hooks.syncNoteTabs = syncNoteTabs;
+  hooks.openAlbumByPath = openAlbumTab;
 
   hooks.openNoteByPath = async (targetPath) => {
     if (!state.notepadRootDirectory || !targetPath) return;
@@ -648,7 +671,7 @@ export function bindNotepadEvents() {
     tail: ui.notepadTail,
     statusEl: ui.notepadStatus,
     toastEl: ui.notepadToast,
-    sourceWindowId: 'main',
+    sourceWindowId: windowId,
     onSaved: (res) => {
       if (res && res.frontmatterAdded) {
         refreshNotepadTree();
@@ -721,9 +744,7 @@ export function bindNotepadEvents() {
     const albumBtn = event.target.closest('[data-np-album]');
     if (albumBtn) {
       const albumPath = albumBtn.dataset.npAlbum;
-      hooks.showView('pictures');
-      await openAlbum(albumPath);
-      markActiveAlbumInTree();
+      await openAlbumTab(albumPath);
       return;
     }
 
@@ -945,7 +966,7 @@ export function bindNotepadEvents() {
       isAlbum
     };
 
-    if (ui.npMenuPopout) ui.npMenuPopout.hidden = isFolder;
+    if (ui.npMenuPopout) ui.npMenuPopout.hidden = isFolder && !isAlbum;
     if (ui.npMenuPin) {
       ui.npMenuPin.hidden = isFolder;
       if (!isFolder) {
@@ -967,7 +988,7 @@ export function bindNotepadEvents() {
   ui.npMenuPopout?.addEventListener('click', async () => {
     const target = treeMenuTarget;
     hideNotepadTreeMenu();
-    if (!target || target.isFolder) return;
+    if (!target || (target.isFolder && !target.isAlbum)) return;
     await saveNotepadNow();
     await bridge.notepadOpenPopup(state.notepadRootDirectory, target.path);
   });

@@ -164,39 +164,6 @@
   object-fit: contain;
 }
 
-.np-img-actions {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: flex;
-  gap: 6px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.np-image:hover .np-img-actions,
-.np-image.selected .np-img-actions {
-  opacity: 1;
-}
-
-.np-img-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.3;
-  color: #FFFFFF;
-  background: rgba(28, 29, 33, 0.78);
-  backdrop-filter: blur(4px);
-}
-
-.np-img-btn:hover {
-  background: rgba(28, 29, 33, 0.92);
-}
-
-.np-img-btn.danger:hover {
-  background: var(--accent);
-}
-
 .notepad-tail {
   flex: 1 0 38vh;
   cursor: text;
@@ -369,7 +336,7 @@
 
 .np-code-body {
   display: grid;
-  overflow-x: auto;
+  overflow-x: hidden;
   padding: 12px 14px;
 }
 
@@ -386,8 +353,11 @@
   line-height: 1.55;
   letter-spacing: 0;
   tab-size: 4;
-  white-space: pre;
-  min-width: 100%;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  width: 100%;
+  min-width: 0;
   box-sizing: border-box;
 }
 
@@ -415,8 +385,6 @@
   overflow: hidden;
   color: var(--text);
   caret-color: var(--text);
-  word-break: normal;
-  overflow-wrap: normal;
 }
 
 .np-code-block.has-highlight .np-code-input {

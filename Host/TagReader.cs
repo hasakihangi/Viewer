@@ -233,16 +233,30 @@ internal static class TagReader
         if (string.IsNullOrWhiteSpace(audioPath))
             return "";
         var lrc = Path.ChangeExtension(audioPath, ".lrc");
-        if (!File.Exists(lrc))
-            return "";
-        try
+        if (File.Exists(lrc))
         {
-            return ReadText(lrc);
+            try
+            {
+                return ReadText(lrc);
+            }
+            catch
+            {
+                return "";
+            }
         }
-        catch
+        var srt = Path.ChangeExtension(audioPath, ".srt");
+        if (File.Exists(srt))
         {
-            return "";
+            try
+            {
+                return ReadText(srt);
+            }
+            catch
+            {
+                return "";
+            }
         }
+        return "";
     }
 
     public static string ReadEmbeddedLyrics(string audioPath)

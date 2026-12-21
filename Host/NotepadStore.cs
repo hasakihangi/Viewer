@@ -300,21 +300,26 @@ internal static partial class NotepadStore
                     return Fail("missing-dir");
 
                 var blocks = payload.Blocks ?? [];
-                var hasImages = blocks.Any(b => b.Type == "image");
-                NormalizeLocation(fullNote, hasImages);
+                var plainText = payload.PlainText;
+                var hasImages = !plainText && blocks.Any(b => b.Type == "image");
+                if (!plainText)
+                    NormalizeLocation(fullNote, hasImages);
                 var physical = hasImages ? GetInnerNotePath(fullNote) : fullNote;
                 var physicalParent = Path.GetDirectoryName(physical);
                 if (!string.IsNullOrEmpty(physicalParent))
                     Directory.CreateDirectory(physicalParent);
 
-                var frontmatterLines = BuildFrontmatterForSave(physical, out var frontmatterAdded);
+                var frontmatterAdded = false;
                 var body = Serialize(blocks);
-                var content = PrependFrontmatter(frontmatterLines, body);
+                var content = plainText
+                    ? body
+                    : PrependFrontmatter(BuildFrontmatterForSave(physical, out frontmatterAdded), body);
                 var temp = physical + ".tmp";
                 File.WriteAllText(temp, content, Utf8NoBom);
                 File.Move(temp, physical, overwrite: true);
 
-                CleanupUnusedAssets(fullNote, blocks);
+                if (!plainText)
+                    CleanupUnusedAssets(fullNote, blocks);
 
                 var sourceWindowId = payload.SourceWindowId ?? "";
                 NoteChanged?.Invoke(fullNote, sourceWindowId);
@@ -392,6 +397,76 @@ internal static partial class NotepadStore
                 return Fail(ex.Message);
             }
         }
+    }
+
+    public static string GetImageNoteInfo(string? rootDir, string? imagePath)
+    {
+        if (!TryResolveImageNotePath(rootDir, imagePath, out _, out var notePath))
+            return Fail("invalid-path");
+
+        lock (Gate)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                ok = true,
+                exists = NoteExists(notePath),
+                notePath
+            }, Options);
+        }
+    }
+
+    public static string EnsureImageNote(string? rootDir, string? imagePath, bool plainText = false)
+    {
+        if (!TryResolveImageNotePath(rootDir, imagePath, out _, out var notePath))
+            return Fail("invalid-path");
+
+        lock (Gate)
+        {
+            try
+            {
+                var existed = NoteExists(notePath);
+                if (!existed)
+                {
+                    var initialContent = plainText
+                        ? ""
+                        : PrependFrontmatter(
+                            [$"create-time: {DateTime.Now.ToString(CreateTimeFormat, CultureInfo.InvariantCulture)}"],
+                            "");
+                    File.WriteAllText(notePath, initialContent, Utf8NoBom);
+                }
+
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    created = !existed,
+                    notePath
+                }, Options);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
+    }
+
+    private static bool TryResolveImageNotePath(string? rootDir, string? imagePath, out string root, out string notePath)
+    {
+        root = "";
+        notePath = "";
+        if (!TryNormalizeRoot(rootDir, out root))
+            return false;
+        if (string.IsNullOrWhiteSpace(imagePath))
+            return false;
+        if (!TryResolveInsideRoot(root, imagePath, out var fullImage) || !File.Exists(fullImage))
+            return false;
+
+        var parent = Path.GetDirectoryName(fullImage);
+        var stem = Path.GetFileNameWithoutExtension(fullImage);
+        if (string.IsNullOrEmpty(parent) || string.IsNullOrEmpty(stem))
+            return false;
+
+        notePath = Path.GetFullPath(Path.Combine(parent, stem + ".txt"));
+        return true;
     }
 
     public static string CreateFolder(string? rootDir, string? parentDir, string? name)
@@ -1087,6 +1162,7 @@ internal static partial class NotepadStore
         public string? RootDir { get; set; }
         public string? NotePath { get; set; }
         public string? SourceWindowId { get; set; }
+        public bool PlainText { get; set; }
         public List<NoteBlock>? Blocks { get; set; }
     }
 }

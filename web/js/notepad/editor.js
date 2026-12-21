@@ -24,6 +24,7 @@ export function createNotepadController({
   statusEl,
   toastEl,
   sourceWindowId = '',
+  isPlainText = null,
   onDirtyChange = null,
   onSaved = null
 }) {
@@ -45,6 +46,220 @@ export function createNotepadController({
   let activeMathBlock = null;
   let lastFocusedTextBlock = null;
   let isComposing = false;
+
+  // Block-grouped undo/redo history (similar to Obsidian / CodeMirror 6)
+  const HISTORY_GROUP_DELAY = 500;
+  const HISTORY_MAX_DEPTH = 150;
+  let undoStack = [];
+  let redoStack = [];
+  let lastSnapshot = null;
+  let currentGroup = null;
+  let isApplyingHistory = false;
+  let pendingInputKind = '';
+  let pendingWasRange = false;
+
+  function serializeDomForHistory() {
+    const blocks = [];
+    for (const child of editor.children) {
+      const type = child.dataset.type;
+      if (type === 'image') {
+        const file = child.dataset.file || '';
+        const path = child.dataset.path || '';
+        const rects = Array.isArray(child._rects) ? child._rects.map((r) => ({ ...r })) : [];
+        if (file) blocks.push({ type: 'image', file, path, rects });
+      } else if (type === 'heading') {
+        blocks.push({
+          type: 'heading',
+          level: Number(child.dataset.level) || 1,
+          text: extractBlockText(child)
+        });
+      } else if (type === 'close') {
+        blocks.push({
+          type: 'close',
+          level: Number(child.dataset.level) || 1
+        });
+      } else if (type === 'math') {
+        blocks.push({
+          type: 'math',
+          text: child.dataset.tex || ''
+        });
+      } else if (type === 'code') {
+        const input = child.querySelector('.np-code-input');
+        blocks.push({
+          type: 'code',
+          text: input ? cleanText(input.value) : (child.dataset.code || ''),
+          tabLevel: Number(child.dataset.tabLevel) || 0,
+          lang: child.dataset.lang || ''
+        });
+      } else {
+        blocks.push({
+          type: 'text',
+          text: extractBlockText(child)
+        });
+      }
+    }
+    return blocks;
+  }
+
+  function captureCaret() {
+    const children = Array.from(editor.children);
+    if (selectedImage) {
+      const idx = children.indexOf(selectedImage);
+      if (idx >= 0) return { selectedImageIndex: idx, blockIndex: idx, offset: 0 };
+    }
+    if (selectedClose) {
+      const idx = children.indexOf(selectedClose);
+      if (idx >= 0) return { selectedCloseIndex: idx, blockIndex: idx, offset: 0 };
+    }
+    const block = currentBlock();
+    if (block) {
+      const idx = children.indexOf(block);
+      if (idx >= 0 && (block.dataset.type === 'text' || block.dataset.type === 'heading')) {
+        return { blockIndex: idx, offset: getCaretOffsetIn(block) };
+      }
+      if (idx >= 0) return { blockIndex: idx, offset: 0 };
+    }
+    return { blockIndex: -1, offset: 0 };
+  }
+
+  function captureSnapshot() {
+    const blocks = serializeDomForHistory();
+    return {
+      blocks,
+      key: JSON.stringify(blocks),
+      caret: captureCaret()
+    };
+  }
+
+  function resetHistory() {
+    undoStack = [];
+    redoStack = [];
+    currentGroup = null;
+    pendingInputKind = '';
+    pendingWasRange = false;
+    lastSnapshot = captureSnapshot();
+  }
+
+  function pushUndoSnapshot(snap) {
+    if (!snap) return;
+    const top = undoStack[undoStack.length - 1];
+    if (top && top.key === snap.key) return;
+    undoStack.push(snap);
+    if (undoStack.length > HISTORY_MAX_DEPTH) undoStack.shift();
+    redoStack = [];
+  }
+
+  function restoreSnapshot(snap) {
+    if (!snap) return;
+    isApplyingHistory = true;
+    try {
+      renderBlocks(snap.blocks);
+      const children = Array.from(editor.children);
+      const c = snap.caret || {};
+      if (typeof c.selectedImageIndex === 'number' && children[c.selectedImageIndex]?.dataset.type === 'image') {
+        selectImageBlock(children[c.selectedImageIndex]);
+      } else if (typeof c.selectedCloseIndex === 'number' && children[c.selectedCloseIndex]?.dataset.type === 'close') {
+        selectCloseBlock(children[c.selectedCloseIndex]);
+      } else if (typeof c.blockIndex === 'number' && c.blockIndex >= 0 && children[c.blockIndex]) {
+        const target = children[c.blockIndex];
+        if (target.dataset.type === 'text' || target.dataset.type === 'heading') {
+          editor.focus({ preventScroll: true });
+          placeCaretAtOffset(target, Math.max(0, c.offset || 0));
+          target.scrollIntoView({ block: 'nearest' });
+        } else {
+          focusBlock(target, false);
+        }
+      }
+      lastSnapshot = captureSnapshot();
+      currentGroup = null;
+      scheduleSave();
+    } finally {
+      isApplyingHistory = false;
+    }
+  }
+
+  function performUndo() {
+    if (!loaded || undoStack.length === 0) return false;
+    const current = captureSnapshot();
+    const prev = undoStack.pop();
+    if (!prev) return false;
+    if (!redoStack.length || redoStack[redoStack.length - 1].key !== current.key) {
+      redoStack.push(current);
+      if (redoStack.length > HISTORY_MAX_DEPTH) redoStack.shift();
+    }
+    restoreSnapshot(prev);
+    return true;
+  }
+
+  function performRedo() {
+    if (!loaded || redoStack.length === 0) return false;
+    const current = captureSnapshot();
+    const next = redoStack.pop();
+    if (!next) return false;
+    if (!undoStack.length || undoStack[undoStack.length - 1].key !== current.key) {
+      undoStack.push(current);
+      if (undoStack.length > HISTORY_MAX_DEPTH) undoStack.shift();
+    }
+    restoreSnapshot(next);
+    return true;
+  }
+
+  function commitDiscreteEdit(fn) {
+    if (isApplyingHistory) return fn();
+    const before = lastSnapshot || captureSnapshot();
+    const result = fn();
+    const after = captureSnapshot();
+    if (after.key !== before.key) {
+      pushUndoSnapshot(before);
+      lastSnapshot = after;
+      currentGroup = null;
+    }
+    return result;
+  }
+
+  function classifyInputType(inputType) {
+    const it = String(inputType || '');
+    if (it === 'insertText' || it === 'insertCompositionText' || it === 'insertFromComposition' || it === 'insertLineBreak') {
+      return 'insert';
+    }
+    if (
+      it === 'deleteContentBackward'
+      || it === 'deleteContentForward'
+      || it.startsWith('deleteWord')
+      || it.startsWith('deleteSoftLine')
+      || it.startsWith('deleteHardLine')
+    ) {
+      return 'delete';
+    }
+    return 'other';
+  }
+
+  function recordTypingEdit(inputType, wasRange = false) {
+    if (isApplyingHistory || !loaded) return;
+    const after = captureSnapshot();
+    const before = lastSnapshot;
+    if (!before || after.key === before.key) return;
+
+    const kind = classifyInputType(inputType);
+    const now = Date.now();
+    const caret = after.caret;
+    const isIme = inputType === 'insertFromComposition' || inputType === 'insertCompositionText';
+    const startNewGroup = !currentGroup
+      || (now - currentGroup.time > HISTORY_GROUP_DELAY)
+      || kind !== currentGroup.kind
+      || kind === 'other'
+      || wasRange
+      || caret.blockIndex !== currentGroup.blockIndex
+      || (!isIme && Math.abs(caret.offset - currentGroup.offset) > 2);
+
+    if (startNewGroup) {
+      pushUndoSnapshot(before);
+    }
+    lastSnapshot = after;
+    currentGroup = kind === 'other'
+      ? null
+      : { kind, time: now, blockIndex: caret.blockIndex, offset: caret.offset };
+  }
 
   function clearSaveTimers() {
     if (saveTimer) {
@@ -242,25 +457,7 @@ export function createNotepadController({
     svg.setAttribute('preserveAspectRatio', 'none');
     renderRectsToSvg(svg, figure._rects, { strokeScale: 0.85 });
 
-    const actions = document.createElement('div');
-    actions.className = 'np-img-actions';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'np-img-btn';
-    copyBtn.dataset.npAction = 'copy';
-    copyBtn.textContent = t('pictures.menuCopy');
-    copyBtn.title = t('notepad.copyImgTitle');
-
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'np-img-btn danger';
-    delBtn.dataset.npAction = 'delete';
-    delBtn.textContent = t('pictures.menuDelete');
-    delBtn.title = t('notepad.deleteImgTitle');
-
-    actions.append(copyBtn, delBtn);
-    frame.append(img, svg, actions);
+    frame.append(img, svg);
     figure.appendChild(frame);
     return figure;
   }
@@ -477,6 +674,8 @@ export function createNotepadController({
   }
 
   function syncActiveTextBlockMath() {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
     const block = currentBlock();
     if (lastFocusedTextBlock === block && (!block || !block.querySelector('.np-math-inline'))) {
       return;
@@ -689,6 +888,13 @@ export function createNotepadController({
         if (block.file && block.path) {
           editor.appendChild(createImageBlock(block.file, block.path, block.rects));
         }
+      } else if (block.type === 'math') {
+        editor.appendChild(createMathBlock(block.text || ''));
+      } else if (block.type === 'code') {
+        editor.appendChild(createCodeBlock(block.text || '', {
+          tabLevel: Number(block.tabLevel) || 0,
+          lang: block.lang || ''
+        }));
       } else {
         const lines = cleanText(block.text || '').split('\n');
         let inMath = false;
@@ -845,6 +1051,7 @@ export function createNotepadController({
             rootDir,
             notePath,
             sourceWindowId,
+            plainText: typeof isPlainText === 'function' ? !!isPlainText() : false,
             blocks
           }));
           if (gen !== loadGeneration) return;
@@ -923,6 +1130,7 @@ export function createNotepadController({
       lastSavedKey = JSON.stringify(serializeForStorage(serializeDom()));
       loaded = true;
       setDirty(false);
+      resetHistory();
       setStatus(t('notepad.saved'));
       return res;
     } catch {
@@ -979,35 +1187,38 @@ export function createNotepadController({
   }
 
   function insertImageBlockAtCaret(file, fullPath) {
-    const imgBlock = createImageBlock(file, fullPath);
-    const block = currentBlock();
+    commitDiscreteEdit(() => {
+      const imgBlock = createImageBlock(file, fullPath);
+      const block = currentBlock();
 
-    if (block && block.parentNode === editor) {
-      if (block.dataset.type === 'text' && extractBlockText(block) === '') {
-        editor.replaceChild(imgBlock, block);
+      if (block && block.parentNode === editor) {
+        if (block.dataset.type === 'text' && extractBlockText(block) === '') {
+          editor.replaceChild(imgBlock, block);
+        } else {
+          block.after(imgBlock);
+        }
       } else {
-        block.after(imgBlock);
+        editor.appendChild(imgBlock);
       }
-    } else {
-      editor.appendChild(imgBlock);
-    }
 
-    let next = imgBlock.nextElementSibling;
-    if (!next || isAtomicBlock(next)) {
-      next = createTextBlock('');
-      imgBlock.after(next);
-    }
+      let next = imgBlock.nextElementSibling;
+      if (!next || isAtomicBlock(next)) {
+        next = createTextBlock('');
+        imgBlock.after(next);
+      }
 
-    clearImageSelection();
-    clearCloseSelection();
-    ensureStructure();
-    placeCaret(next, false);
-    next.scrollIntoView({ block: 'nearest' });
-    scheduleSave();
+      clearImageSelection();
+      clearCloseSelection();
+      ensureStructure();
+      placeCaret(next, false);
+      next.scrollIntoView({ block: 'nearest' });
+      scheduleSave();
+    });
   }
 
   async function pasteImageFromClipboard(imageBlobs) {
     if (!rootDir || !notePath) return false;
+    if (typeof isPlainText === 'function' && isPlainText()) return false;
     try {
       const raw = await bridge.notepadPasteImage(rootDir, notePath);
       const res = JSON.parse(raw || '{}');
@@ -1393,7 +1604,7 @@ export function createNotepadController({
       const raw = await bridge.notepadPasteInternalClipboard(rootDir, notePath);
       const res = JSON.parse(raw || '{}');
       if (res.ok && Array.isArray(res.blocks) && res.blocks.length > 0) {
-        insertInternalBlocksAtCaret(res.blocks);
+        commitDiscreteEdit(() => insertInternalBlocksAtCaret(res.blocks));
         return true;
       }
     } catch {
@@ -1567,20 +1778,76 @@ export function createNotepadController({
 
   function deleteBlockAndFocus(block, preferPrev = false) {
     if (!block) return;
-    const prev = block.previousElementSibling;
-    const next = block.nextElementSibling;
-    const focusTarget = preferPrev ? (prev || next) : (next || prev);
-    if (selectedImage === block) clearImageSelection();
-    if (selectedClose === block) clearCloseSelection();
-    block.remove();
-    ensureStructure();
-    const target = focusTarget && focusTarget.parentNode === editor
-      ? focusTarget
-      : editor.lastElementChild;
-    if (target) {
-      focusBlock(target, preferPrev);
+    commitDiscreteEdit(() => {
+      const prev = block.previousElementSibling;
+      const next = block.nextElementSibling;
+      const focusTarget = preferPrev ? (prev || next) : (next || prev);
+      if (selectedImage === block) clearImageSelection();
+      if (selectedClose === block) clearCloseSelection();
+      block.remove();
+      ensureStructure();
+      const target = focusTarget && focusTarget.parentNode === editor
+        ? focusTarget
+        : editor.lastElementChild;
+      if (target) {
+        focusBlock(target, preferPrev);
+      }
+      scheduleSave();
+    });
+  }
+
+  function deleteActiveRangeSelection(savedRange = null) {
+    const sel = window.getSelection();
+    if (!sel) return false;
+    if (savedRange) {
+      try {
+        sel.removeAllRanges();
+        sel.addRange(savedRange);
+      } catch {
+        return false;
+      }
     }
-    scheduleSave();
+    if (sel.rangeCount === 0 || sel.isCollapsed) return false;
+    return commitDiscreteEdit(() => {
+      if (deleteRangeSelection()) return true;
+      const range = sel.getRangeAt(0);
+      if (!editor.contains(range.startContainer) && !editor.contains(range.endContainer)) return false;
+      range.deleteContents();
+      const block = currentBlock();
+      if (block && (block.dataset.type === 'text' || block.dataset.type === 'heading') && extractBlockText(block) === '') {
+        block.innerHTML = '';
+        block.appendChild(document.createElement('br'));
+        placeCaret(block, false);
+      }
+      ensureStructure();
+      updateVisualSelectionHighlights();
+      scheduleSave();
+      return true;
+    });
+  }
+
+  async function copyPlainTextToClipboard(text) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch {
+      // Fallback below.
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch {
+      // Ignore fallback failure.
+    }
   }
 
   function updateVisualSelectionHighlights() {
@@ -1909,7 +2176,7 @@ export function createNotepadController({
     }
   }
 
-  function handleEditorInput() {
+  function handleEditorInput(inputType = '', wasRange = false) {
     clearImageSelection();
     clearCloseSelection();
     clearAllInSelection();
@@ -1920,10 +2187,17 @@ export function createNotepadController({
         maybeConvertSingleLineMath(block);
       }
     }
+    recordTypingEdit(inputType, wasRange);
     scheduleSave();
   }
 
   function bind() {
+    editor.addEventListener('beforeinput', (event) => {
+      if (event.target instanceof Element && event.target.closest('.np-code-input, .np-math-input')) return;
+      pendingInputKind = event.inputType || '';
+      const sel = window.getSelection();
+      pendingWasRange = !!(sel && !sel.isCollapsed);
+    });
     editor.addEventListener('compositionstart', () => {
       isComposing = true;
     });
@@ -1934,29 +2208,23 @@ export function createNotepadController({
       isComposing = false;
       const shouldFlush = saveDeferredByComposition;
       saveDeferredByComposition = false;
-      handleEditorInput();
+      handleEditorInput('insertFromComposition', pendingWasRange);
+      pendingInputKind = '';
+      pendingWasRange = false;
       if (shouldFlush) saveNowAsync({ flushAll: false });
     });
 
     editor.addEventListener('input', (event) => {
       if (event.target instanceof Element && event.target.closest('.np-code-block, .np-math-block')) return;
       if (isComposing || event.isComposing) return;
-      handleEditorInput();
+      const inputType = event.inputType || pendingInputKind;
+      const wasRange = pendingWasRange;
+      pendingInputKind = '';
+      pendingWasRange = false;
+      handleEditorInput(inputType, wasRange);
     });
 
     editor.addEventListener('click', (event) => {
-      const actionBtn = event.target.closest('[data-np-action]');
-      if (actionBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-        const figure = actionBtn.closest('.np-image');
-        if (!figure) return;
-        const action = actionBtn.dataset.npAction;
-        if (action === 'copy') copySingleImage(figure.dataset.file || figure.dataset.path);
-        else if (action === 'delete') deleteBlockAndFocus(figure);
-        return;
-      }
-
       const figure = event.target.closest('.np-image');
       if (figure) {
         const sel = window.getSelection();
@@ -1988,7 +2256,6 @@ export function createNotepadController({
     });
 
     editor.addEventListener('dblclick', (event) => {
-      if (event.target.closest('[data-np-action]')) return;
       const figure = event.target.closest('.np-image');
       if (!figure || !rootDir || !notePath) return;
       event.preventDefault();
@@ -2031,8 +2298,25 @@ export function createNotepadController({
         return;
       }
 
+      // Block-grouped Undo / Redo (ignore native code/math inputs)
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        const inInnerInput = event.target instanceof Element && event.target.closest('.np-code-input, .np-math-input');
+        const lower = String(event.key || '').toLowerCase();
+        if (!inInnerInput && lower === 'z' && !event.shiftKey) {
+          event.preventDefault();
+          performUndo();
+          return;
+        }
+        if (!inInnerInput && ((lower === 'z' && event.shiftKey) || (lower === 'y' && !event.shiftKey))) {
+          event.preventDefault();
+          performRedo();
+          return;
+        }
+      }
+
       if (matchesKeybinding(event, 'notepadSelectAll')) {
         event.preventDefault();
+        event.stopPropagation();
         clearImageSelection();
         clearCloseSelection();
         const sel = window.getSelection();
@@ -2090,13 +2374,14 @@ export function createNotepadController({
 
       if (matchesKeybinding(event, 'notepadIndent') || matchesKeybinding(event, 'notepadOutdent')) {
         event.preventDefault();
-        handleTabIndent(matchesKeybinding(event, 'notepadOutdent'));
+        commitDiscreteEdit(() => handleTabIndent(matchesKeybinding(event, 'notepadOutdent')));
         return;
       }
 
       if ((event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (!(event.target instanceof Element && event.target.closest('.np-code-input, .np-math-input'))) {
-          if (deleteRangeSelection()) {
+          const hadRange = deleteActiveRangeSelection();
+          if (hadRange) {
             event.preventDefault();
             return;
           }
@@ -2179,7 +2464,7 @@ export function createNotepadController({
       if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (block.dataset.type === 'heading' || block.dataset.type === 'text') {
           event.preventDefault();
-          handleEnterInBlock(block);
+          commitDiscreteEdit(() => handleEnterInBlock(block));
           return;
         }
       }
@@ -2263,7 +2548,7 @@ export function createNotepadController({
         if (pastedImage) return;
       }
 
-      if (plain) insertPlainTextAtCaret(plain);
+      if (plain) commitDiscreteEdit(() => insertPlainTextAtCaret(plain));
     });
 
     editor.addEventListener('copy', (event) => {
@@ -2311,22 +2596,36 @@ export function createNotepadController({
     const editorMenu = document.createElement('div');
     editorMenu.className = 'image-menu';
     editorMenu.hidden = true;
-    const editorMenuCopyBtn = document.createElement('button');
-    editorMenuCopyBtn.type = 'button';
-    editorMenu.appendChild(editorMenuCopyBtn);
+    editorMenu.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+    });
     document.body.appendChild(editorMenu);
-    let pendingMixedMenuPayload = null;
 
     const hideEditorMenu = () => {
       editorMenu.hidden = true;
-      pendingMixedMenuPayload = null;
+      editorMenu.innerHTML = '';
     };
 
-    editorMenuCopyBtn.addEventListener('click', () => {
-      const payload = pendingMixedMenuPayload;
-      hideEditorMenu();
-      if (payload) copyMixedPayload(payload.text, payload.images);
-    });
+    const showEditorMenuItems = (x, y, items) => {
+      editorMenu.innerHTML = '';
+      for (const item of items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = item.label;
+        if (item.danger) btn.className = 'danger';
+        btn.addEventListener('click', () => {
+          hideEditorMenu();
+          item.onClick();
+        });
+        editorMenu.appendChild(btn);
+      }
+      editorMenu.hidden = false;
+      const rect = editorMenu.getBoundingClientRect();
+      const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+      const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+      editorMenu.style.left = left + 'px';
+      editorMenu.style.top = top + 'px';
+    };
 
     document.addEventListener('pointerdown', (event) => {
       if (!editorMenu.hidden && (!(event.target instanceof Node) || !editorMenu.contains(event.target))) {
@@ -2349,33 +2648,78 @@ export function createNotepadController({
         && !sel.isCollapsed
         && (editor.contains(sel.anchorNode) || editor.contains(sel.focusNode))
       );
-      if (!hasRangeSelection) {
-        hideEditorMenu();
+
+      if (hasRangeSelection) {
+        const rawRange = sel.getRangeAt(0);
+        const savedRange = rawRange.cloneRange();
+        const range = rawRange.cloneRange();
+        if (!editor.contains(range.startContainer)) range.setStart(editor, 0);
+        if (!editor.contains(range.endContainer)) range.setEnd(editor, editor.childNodes.length);
+        const fragment = range.cloneContents();
+        const { text, images } = extractSelectionPayload(fragment);
+
+        // Case 2: Pure text selection -> Copy / Cut
+        if (images.length === 0 && text.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          showEditorMenuItems(event.clientX, event.clientY, [
+            {
+              label: t('pictures.menuCopy'),
+              onClick: () => copyPlainTextToClipboard(text)
+            },
+            {
+              label: t('pictures.menuCut'),
+              onClick: async () => {
+                await copyPlainTextToClipboard(text);
+                deleteActiveRangeSelection(savedRange);
+              }
+            }
+          ]);
+          return;
+        }
+
+        // Case 3: Mixed text + image (or multiple images) -> Copy to Clipboard / Cut to Clipboard
+        if (images.length > 1 || (images.length === 1 && text.trim() !== 'picture-1')) {
+          event.preventDefault();
+          event.stopPropagation();
+          showEditorMenuItems(event.clientX, event.clientY, [
+            {
+              label: t('notepad.menuCopyToClipboard'),
+              onClick: () => copyMixedPayload(text, images)
+            },
+            {
+              label: t('notepad.menuCutToClipboard'),
+              onClick: async () => {
+                await copyMixedPayload(text, images);
+                deleteActiveRangeSelection(savedRange);
+              }
+            }
+          ]);
+          return;
+        }
+      }
+
+      // Case 1: Right-click on a note image -> Copy / Delete
+      const figure = event.target instanceof Element ? event.target.closest('.np-image') : null;
+      if (figure && editor.contains(figure)) {
+        event.preventDefault();
+        event.stopPropagation();
+        selectImageBlock(figure);
+        showEditorMenuItems(event.clientX, event.clientY, [
+          {
+            label: t('pictures.menuCopy'),
+            onClick: () => copySingleImage(figure.dataset.file || figure.dataset.path)
+          },
+          {
+            label: t('pictures.menuDelete'),
+            danger: true,
+            onClick: () => deleteBlockAndFocus(figure)
+          }
+        ]);
         return;
       }
 
-      const rawRange = sel.getRangeAt(0);
-      const range = rawRange.cloneRange();
-      if (!editor.contains(range.startContainer)) range.setStart(editor, 0);
-      if (!editor.contains(range.endContainer)) range.setEnd(editor, editor.childNodes.length);
-      const fragment = range.cloneContents();
-      const { text, images } = extractSelectionPayload(fragment);
-
-      if (images.length === 0 || (images.length === 1 && text.trim() === 'picture-1')) {
-        hideEditorMenu();
-        return;
-      }
-
-      event.preventDefault();
-      event.stopPropagation();
-      pendingMixedMenuPayload = { text, images };
-      editorMenuCopyBtn.textContent = t('notepad.menuCopyToClipboard');
-      editorMenu.hidden = false;
-      const rect = editorMenu.getBoundingClientRect();
-      const left = Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8));
-      const top = Math.max(8, Math.min(event.clientY, window.innerHeight - rect.height - 8));
-      editorMenu.style.left = left + 'px';
-      editorMenu.style.top = top + 'px';
+      hideEditorMenu();
     });
 
     if (tail) {
@@ -2422,6 +2766,7 @@ export function createNotepadController({
       await bridge.notepadClearNote(rootDir, notePath);
       renderBlocks([]);
       lastSavedKey = JSON.stringify(serializeForStorage(serializeDom()));
+      resetHistory();
       setStatus(t('notepad.cleared'));
       showToast(t('notepad.clearedToast'));
       placeCaret(editor.firstElementChild, false);

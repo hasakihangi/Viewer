@@ -4,6 +4,13 @@ export const bridge = chrome.webview.hostObjects.bridge;
 export const audio = document.getElementById('player');
 export const screen = document.getElementById('screen');
 
+const windowParams = new URLSearchParams(window.location.search);
+export const isNotepadWindow = windowParams.get('mode') === 'notepad';
+export const windowId = windowParams.get('windowId') || 'main';
+export const initialWindowRoot = windowParams.get('root') || '';
+export const initialWindowNote = windowParams.get('note') || '';
+export const initialWindowSidebarSide = windowParams.get('sidebarSide') || '';
+
 export const ui = {
   app: document.getElementById('app'),
   navPictures: document.getElementById('navPictures'),
@@ -46,9 +53,30 @@ export const ui = {
   folderPrev: document.getElementById('folderPrev'),
   folderNext: document.getElementById('folderNext'),
   lightbox: document.getElementById('lightbox'),
+  lightboxStage: document.getElementById('lightboxStage'),
   lightboxImage: document.getElementById('lightboxImage'),
+  lightboxClose: document.getElementById('lightboxClose'),
+  lightboxZoomToast: document.getElementById('lightboxZoomToast'),
+  lightboxZoomPct: document.getElementById('lightboxZoomPct'),
+  lightboxZoomOut: document.getElementById('lightboxZoomOut'),
+  lightboxZoomIn: document.getElementById('lightboxZoomIn'),
+  lightboxZoomReset: document.getElementById('lightboxZoomReset'),
+  lightboxNoteSplitter: document.getElementById('lightboxNoteSplitter'),
   lightboxPrev: document.getElementById('lightboxPrev'),
   lightboxNext: document.getElementById('lightboxNext'),
+  lightboxNotePane: document.getElementById('lightboxNotePane'),
+  lightboxNoteTitle: document.getElementById('lightboxNoteTitle'),
+  lightboxNoteStatus: document.getElementById('lightboxNoteStatus'),
+  lightboxNoteScroll: document.getElementById('lightboxNoteScroll'),
+  lightboxNoteEditor: document.getElementById('lightboxNoteEditor'),
+  lightboxNoteTail: document.getElementById('lightboxNoteTail'),
+  lightboxNoteToast: document.getElementById('lightboxNoteToast'),
+  lyricsNoteToggle: document.getElementById('lyricsNoteToggle'),
+  lyricsNotePane: document.getElementById('lyricsNotePane'),
+  lyricsNoteScroll: document.getElementById('lyricsNoteScroll'),
+  lyricsNoteEditor: document.getElementById('lyricsNoteEditor'),
+  lyricsNoteTail: document.getElementById('lyricsNoteTail'),
+  lyricsNoteToast: document.getElementById('lyricsNoteToast'),
   viewSongs: document.getElementById('viewSongs'),
   songsScroll: document.getElementById('songsScroll'),
   viewVideos: document.getElementById('viewVideos'),
@@ -123,6 +151,7 @@ export const ui = {
   volume: document.getElementById('volume'),
   mediaMenu: document.getElementById('mediaMenu'),
   revealMediaBtn: document.getElementById('revealMediaBtn'),
+  removeMediaPlaylistBtn: document.getElementById('removeMediaPlaylistBtn'),
   nowMenu: document.getElementById('nowMenu'),
   viewCoverBtn: document.getElementById('viewCoverBtn'),
   copyMenu: document.getElementById('copyMenu'),
@@ -132,6 +161,7 @@ export const ui = {
   wordCardBody: document.getElementById('wordCardBody'),
   wordCardClose: document.getElementById('wordCardClose'),
   imageMenu: document.getElementById('imageMenu'),
+  addImageNoteBtn: document.getElementById('addImageNoteBtn'),
   newFolderBtn: document.getElementById('newFolderBtn'),
   renameFolderBtn: document.getElementById('renameFolderBtn'),
   revealInFolderBtn: document.getElementById('revealInFolderBtn'),
@@ -189,6 +219,9 @@ export const state = {
   notepadOpenTabs: [],
   bottomBarMode: 'controls',
   sidebarSide: 'left',
+  sidebarHidden: false,
+  defaultImageScale: 1,
+  imageListStates: {},
   mediaPlaylists: [],
   enabledDictionaries: [],
   dictCatalog: [],
@@ -203,6 +236,7 @@ export const state = {
   tagAssignments: {},
   activeTagIds: [],
   albumPath: '',
+  imageListPath: '',
   picturesDir: '',
   dir: null,
   entries: [],
@@ -368,6 +402,12 @@ export function positionPopup(el, x, y) {
 }
 
 export function payload() {
+  if (isNotepadWindow) {
+    return {
+      notepadExpandedFolders: state.notepadExpandedFolders,
+      notepadPinnedNotes: state.notepadPinnedNotes
+    };
+  }
   return {
     volume: state.volume,
     muted: state.muted,
@@ -381,10 +421,13 @@ export function payload() {
     notepadOpenTabs: state.notepadOpenTabs,
     bottomBarMode: state.bottomBarMode,
     sidebarSide: state.sidebarSide,
+    sidebarHidden: state.sidebarHidden,
+    defaultImageScale: state.defaultImageScale,
+    imageListStates: state.imageListStates,
     mediaPlaylists: state.mediaPlaylists.map((list) => ({
       name: list.name,
       folderPath: list.folderPath,
-      kind: list.kind === 'video' ? 'video' : 'audio'
+      kind: list.kind === 'video' || list.kind === 'image' ? list.kind : 'audio'
     })),
     enabledDictionaries: state.enabledDictionaries,
     speechVoiceId: state.speechVoiceId,
@@ -415,7 +458,8 @@ function readMediaPlaylists(settings) {
   const lists = [];
   const push = (item, fallbackKind) => {
     if (!item || !item.folderPath) return;
-    const kind = item.kind === 'video' || fallbackKind === 'video' ? 'video' : 'audio';
+    const rawKind = item.kind || fallbackKind;
+    const kind = rawKind === 'video' || rawKind === 'image' ? rawKind : 'audio';
     const key = kind + '\n' + normPath(item.folderPath);
     if (seen.has(key)) return;
     seen.add(key);
@@ -461,8 +505,39 @@ export function applySettings(settings) {
     ? [...new Set(settings.notepadOpenTabs.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()))]
     : [];
   state.bottomBarMode = settings.bottomBarMode === 'lyrics' ? 'lyrics' : 'controls';
-  state.sidebarSide = settings.sidebarSide === 'right' ? 'right' : 'left';
-  if (ui.app) ui.app.classList.toggle('sidebar-right', state.sidebarSide === 'right');
+  state.sidebarSide = isNotepadWindow
+    ? (initialWindowSidebarSide === 'right' ? 'right' : (settings.sidebarSide === 'right' ? 'right' : 'left'))
+    : (settings.sidebarSide === 'right' ? 'right' : 'left');
+  state.sidebarHidden = isNotepadWindow ? false : settings.sidebarHidden === true;
+  const rawScale = typeof settings.defaultImageScale === 'number' && Number.isFinite(settings.defaultImageScale)
+    ? Math.round(settings.defaultImageScale * 10) / 10
+    : 1;
+  state.defaultImageScale = [1, 1.1, 1.2, 1.3].includes(rawScale) ? rawScale : 1;
+  const rawImageListStates = settings.imageListStates && typeof settings.imageListStates === 'object' && !Array.isArray(settings.imageListStates)
+    ? settings.imageListStates
+    : {};
+  const cleanImageListStates = {};
+  for (const [k, v] of Object.entries(rawImageListStates)) {
+    if (!k || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const key = normPath(k);
+    if (!key) continue;
+    cleanImageListStates[key] = {
+      rootPath: typeof v.rootPath === 'string' ? v.rootPath : '',
+      currentDir: typeof v.currentDir === 'string' ? v.currentDir : '',
+      selectedImage: typeof v.selectedImage === 'string' ? v.selectedImage : '',
+      lightbox: v.lightbox === true
+    };
+  }
+  state.imageListStates = cleanImageListStates;
+  if (ui.app) {
+    ui.app.classList.toggle('sidebar-right', state.sidebarSide === 'right');
+    ui.app.classList.toggle('sidebar-hidden', state.sidebarHidden);
+  }
+  if (isNotepadWindow) {
+    if (initialWindowRoot) state.notepadRootDirectory = initialWindowRoot;
+    state.notepadOpenTabs = initialWindowNote ? [initialWindowNote] : [];
+    state.notepadLastNotePath = initialWindowNote && !/\.photo-album$/i.test(initialWindowNote) ? initialWindowNote : '';
+  }
   state.mediaPlaylists = readMediaPlaylists(settings);
   state.enabledDictionaries = Array.isArray(settings.enabledDictionaries)
     ? [...new Set(settings.enabledDictionaries.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim()))]

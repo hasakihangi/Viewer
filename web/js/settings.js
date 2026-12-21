@@ -1,8 +1,9 @@
 import { t, currentLang } from './i18n.js';
-import { bridge, hooks, mediaUrl } from './state.js';
+import { bridge, hooks, mediaUrl, state, saveNow } from './state.js';
 
 const modal = document.getElementById('settingsModal');
 const langGroup = document.getElementById('settingsLangGroup');
+const scaleGroup = document.getElementById('settingsScaleGroup');
 const iconPreview = document.getElementById('settingsIconPreview');
 const iconImg = document.getElementById('settingsIconImg');
 const iconPlaceholder = document.getElementById('settingsIconPlaceholder');
@@ -24,6 +25,7 @@ const cropRotateBtn = document.getElementById('iconCropRotateBtn');
 const cropSaveBtn = document.getElementById('iconCropSaveBtn');
 
 let pendingLang = 'zh-CN';
+let pendingScale = 1;
 let currentIconInfo = { custom: false, path: '', stamp: 0, originalPath: '', x: 0, y: 0, size: 0, rotation: 0 };
 
 // Cropper state
@@ -97,10 +99,16 @@ export async function openSettings() {
   hooks.hideAllMenus();
   showError('');
   pendingLang = currentLang();
+  pendingScale = [1, 1.1, 1.2, 1.3].includes(state.defaultImageScale) ? state.defaultImageScale : 1;
 
   if (langGroup) {
     for (const radio of langGroup.querySelectorAll('input[name="viwerLang"]')) {
       radio.checked = radio.value === pendingLang;
+    }
+  }
+  if (scaleGroup) {
+    for (const radio of scaleGroup.querySelectorAll('input[name="viwerDefaultImageScale"]')) {
+      radio.checked = Number(radio.value) === pendingScale;
     }
   }
 
@@ -267,6 +275,14 @@ export function bindSettingsEvents() {
     }
   });
 
+  scaleGroup?.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.name === 'viwerDefaultImageScale') {
+      const val = Math.round(Number(target.value) * 10) / 10;
+      if ([1, 1.1, 1.2, 1.3].includes(val)) pendingScale = val;
+    }
+  });
+
   pickIconBtn?.addEventListener('click', async () => {
     showError('');
     try {
@@ -320,6 +336,11 @@ export function bindSettingsEvents() {
     try {
       if (pendingLang !== currentLang()) {
         await bridge.setLanguage(pendingLang);
+      }
+      if (pendingScale !== state.defaultImageScale) {
+        state.defaultImageScale = pendingScale;
+        await saveNow();
+        hooks.onDefaultImageScaleChanged?.();
       }
       closeSettings();
     } catch {

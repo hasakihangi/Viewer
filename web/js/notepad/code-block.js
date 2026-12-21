@@ -559,7 +559,17 @@ export function createCodeBlockTools({
         if (CODE_PAIRS[ch] && prevChar !== '\\') {
           if (isQuote) {
             const wordChar = /[\w\u4e00-\u9fff]/;
-            if (!wordChar.test(prevChar) && !wordChar.test(nextChar)) {
+            const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+            const beforeOnLine = value.slice(lineStart, start);
+            let unescapedCount = 0;
+            for (let k = 0; k < beforeOnLine.length; k++) {
+              if (beforeOnLine[k] === '\\') {
+                k++;
+                continue;
+              }
+              if (beforeOnLine[k] === ch) unescapedCount++;
+            }
+            if (prevChar !== ch && (unescapedCount % 2 === 0) && !wordChar.test(prevChar) && !wordChar.test(nextChar)) {
               event.preventDefault();
               replaceCodeRange(ta, start, end, ch + CODE_PAIRS[ch], start + 1);
               return;

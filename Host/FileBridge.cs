@@ -365,6 +365,12 @@ public sealed class FileBridge
 
     public Task<string> notepadCreateNote(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateNote(rootDir, parentDir, name));
 
+    public Task<string> notepadImageNoteInfo(string rootDir, string imagePath) => Task.Run(() => NotepadStore.GetImageNoteInfo(rootDir, imagePath));
+
+    public Task<string> notepadEnsureImageNote(string rootDir, string imagePath) => Task.Run(() => NotepadStore.EnsureImageNote(rootDir, imagePath, plainText: false));
+
+    public Task<string> notepadEnsurePlainImageNote(string rootDir, string imagePath) => Task.Run(() => NotepadStore.EnsureImageNote(rootDir, imagePath, plainText: true));
+
     public Task<string> notepadCreateFolder(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateFolder(rootDir, parentDir, name));
 
     public Task<string> notepadCreateAlbum(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateAlbum(rootDir, parentDir, name));
@@ -439,15 +445,27 @@ public sealed class FileBridge
             if (string.IsNullOrWhiteSpace(path))
                 return "missing";
             var full = Path.GetFullPath(path);
-            if (!File.Exists(full))
-                return "missing";
-            Process.Start(new ProcessStartInfo
+            if (File.Exists(full))
             {
-                FileName = "explorer.exe",
-                Arguments = "/select,\"" + full.Replace("\"", "") + "\"",
-                UseShellExecute = true
-            });
-            return "ok";
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "/select,\"" + full.Replace("\"", "") + "\"",
+                    UseShellExecute = true
+                });
+                return "ok";
+            }
+            if (Directory.Exists(full))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "\"" + full.Replace("\"", "") + "\"",
+                    UseShellExecute = true
+                });
+                return "ok";
+            }
+            return "missing";
         }
         catch
         {
@@ -616,12 +634,17 @@ public sealed class FileBridge
 
         try
         {
+            var insideAlbum = full.EndsWith(".photo-album", StringComparison.OrdinalIgnoreCase)
+                || full.IndexOf(".photo-album" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0;
             var folders = new List<NamedPath>();
             foreach (var directory in Directory.EnumerateDirectories(full))
             {
                 try
                 {
-                    folders.Add(new NamedPath(Path.GetFileName(directory), directory));
+                    var dirName = Path.GetFileName(directory);
+                    if (insideAlbum && dirName.EndsWith(".note", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    folders.Add(new NamedPath(dirName, directory));
                 }
                 catch
                 {
@@ -726,7 +749,7 @@ public sealed class FileBridge
     private static string DetectFolderKind(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
-            return Json(new { audio = 0, video = 0 });
+            return Json(new { audio = 0, video = 0, image = 0 });
 
         string full;
         try
@@ -735,14 +758,15 @@ public sealed class FileBridge
         }
         catch
         {
-            return Json(new { audio = 0, video = 0 });
+            return Json(new { audio = 0, video = 0, image = 0 });
         }
 
         if (!Directory.Exists(full))
-            return Json(new { audio = 0, video = 0 });
+            return Json(new { audio = 0, video = 0, image = 0 });
 
         int audio = 0;
         int video = 0;
+        int image = 0;
         try
         {
             var options = new EnumerationOptions
@@ -758,14 +782,16 @@ public sealed class FileBridge
                     audio++;
                 else if (PathUtil.IsVideo(file))
                     video++;
+                else if (PathUtil.IsImage(file))
+                    image++;
             }
         }
         catch
         {
-            return Json(new { audio, video });
+            return Json(new { audio, video, image });
         }
 
-        return Json(new { audio, video });
+        return Json(new { audio, video, image });
     }
 
     private static string Json<T>(T value) => JsonSerializer.Serialize(value, Options);
