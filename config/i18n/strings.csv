@@ -1,0 +1,375 @@
+id,zh-CN,en,ja
+app.name,Viwer,Viwer,Viwer
+app.startupError,界面没有完成启动,Failed to start the interface,画面の起動に失敗しました
+runtime.title,需要安装 WebView2 运行时,WebView2 Runtime Required,WebView2 ランタイムが必要です
+runtime.missing,这台电脑没有可用的 Microsoft Edge WebView2 运行时。Viwer 需要它来显示界面。,Microsoft Edge WebView2 Runtime is not available on this PC. Viwer needs it to display the interface.,この PC に利用可能な Microsoft Edge WebView2 ランタイムがありません。Viwer の表示には WebView2 ランタイムが必要です。
+runtime.startupFailed,界面没有启动。,Failed to start the interface.,画面を起動できませんでした。
+runtime.downloadLink,打开微软官方下载页面,Open Microsoft Official Download Page,Microsoft 公式ダウンロードページを開く
+titlebar.settings,设置,Settings,設定
+titlebar.minimize,最小化,Minimize,最小化
+titlebar.maximize,最大化,Maximize,最大化
+titlebar.restore,还原,Restore,元に戻す
+titlebar.close,关闭,Close,閉じる
+titlebar.closeTab,关闭,Close,閉じる
+titlebar.closeSelectedTabs,关闭选中标签 ({n}),Close {n} Selected Tabs,選択した {n} 件を閉じる
+titlebar.closeOtherTabs,关闭其他,Close Others,他を閉じる
+titlebar.closeAllTabs,关闭所有,Close All,すべて閉じる
+bottom.modeLabel,播放栏模式,Player Bar Mode,プレーヤーバー表示
+bottom.modeControls,播放控制模式,Player Controls,プレーヤー操作
+bottom.modeLyrics,歌词模式,Lyrics Mode,歌詞モード
+nav.aria,页面,Pages,ページ
+nav.pictures,浏览,Browse,ブラウズ
+nav.songs,歌曲,Songs,曲
+nav.videos,视频,Videos,動画
+sidebar.tags,标签,Tags,タグ
+sidebar.newTag,新建标签,New Tag,新しいタグ
+sidebar.emptyTags,点击 + 新建标签,Click + to create a tag,「+」をクリックしてタグを作成
+sidebar.renameTagAria,重命名标签,Rename tag,タグ名を変更
+sidebar.rename,重命名,Rename,名前の変更
+sidebar.deleteTagAria,删除标签,Delete tag,タグを削除
+sidebar.playlists,列表,Lists,リスト
+sidebar.emptyPlaylists,拖入文件夹以建立列表,Drop a folder to create a list,フォルダをドロップしてリストを作成
+sidebar.dragReorder,拖动排序,Drag to reorder,ドラッグして並び替え
+sidebar.remove,移除,Remove,削除
+sidebar.removeTitle,只从 Viwer 移除，不删除文件,Remove from Viwer only (keeps files),Viwer からのみ削除（ファイルは削除しません）
+sidebar.notepadAria,笔记目录,Notes Directory,ノート一覧
+sidebar.newNote,新建笔记,New Note,新規ノート
+sidebar.newFolder,新建文件夹,New Folder,新規フォルダ
+sidebar.linkNoteFolder,关联笔记文件夹,Link Notes Folder,ノートフォルダを関連付け
+sidebar.locateActiveNote,定位当前笔记,Reveal Active Note,現在のノートを表示
+pictures.up,上级,Up,上へ
+pictures.pickFolderTitle,选择文件夹,Choose Folder,フォルダを選択
+pictures.pathAria,路径,Path,パス
+pictures.clearFilter,清除筛选,Clear Filter,フィルターを解除
+pictures.prevAria,上一张,Previous,前へ
+pictures.nextAria,下一张,Next,次へ
+pictures.unfilterTitle,点击移除此筛选,Click to remove this filter,クリックしてこのフィルターを解除
+pictures.emptyTagMatch,没有同时包含所选标签的图片,No images match all selected tags,選択したタグをすべて含む画像はありません
+pictures.missingDir,找不到文件夹,Folder not found,フォルダが見つかりません
+pictures.deniedDir,无法打开这个文件夹,Unable to open this folder,このフォルダを開けません
+pictures.emptyDir,这个文件夹里没有可浏览的文件,No viewable files in this folder,このフォルダに表示できるファイルはありません
+pictures.coverAlt,封面,Cover,カバー
+pictures.menuTags,标签,Tags,タグ
+pictures.newFolderTitle,新建文件夹,New Folder,新規フォルダ
+pictures.newFolderPlaceholder,输入文件夹名称,Enter folder name,フォルダ名を入力
+pictures.create,创建,Create,作成
+pictures.createFolderFailed,无法创建文件夹,Unable to create folder,フォルダを作成できませんでした
+pictures.renameFolderTitle,重命名文件夹,Rename Folder,フォルダ名の変更
+pictures.renameFolderPlaceholder,输入新的文件夹名称,Enter new folder name,新しいフォルダ名を入力
+pictures.actionFailed,操作失败,Operation failed,操作に失敗しました
+pictures.menuAddNote,添加笔记,Add Note,ノートを追加
+pictures.menuNewFolder,新建文件夹,New Folder,新規フォルダ
+pictures.menuRevealInFolder,在所在文件夹中查看,Show in Folder,フォルダで表示
+pictures.menuCopy,复制,Copy,コピー
+pictures.menuCut,剪切,Cut,切り取り
+pictures.menuPaste,粘贴,Paste,貼り付け
+pictures.menuDelete,删除,Delete,削除
+tags.newTitle,新建标签,New Tag,新規タグ
+tags.newPlaceholder,输入标签名称,Enter tag name,タグ名を入力
+tags.createFailed,创建标签失败,Failed to create tag,タグの作成に失敗しました
+tags.renameTitle,重命名标签,Rename Tag,タグ名の変更
+tags.renamePlaceholder,输入新的标签名称,Enter new tag name,新しいタグ名を入力
+tags.save,保存,Save,保存
+tags.renameFailed,重命名失败,Rename failed,名前の変更に失敗しました
+tags.errEmpty,标签名不能为空,Tag name cannot be empty,タグ名を入力してください
+tags.errTooLong,标签名不能超过 40 个字符,Tag name cannot exceed 40 characters,タグ名は 40 文字以内で入力してください
+tags.errExists,已存在同名标签,A tag with this name already exists,同じ名前のタグが既に存在します
+tags.errNotFound,找不到该标签,Tag not found,タグが見つかりません
+media.pickSongsTitle,选择文件夹并建立歌曲播放列表,Choose a folder to create a song playlist,フォルダを選択して曲のプレイリストを作成
+media.pickVideosTitle,选择文件夹并建立视频播放列表,Choose a folder to create a video playlist,フォルダを選択して動画のプレイリストを作成
+media.pickFolderBtn,选择文件夹,Choose Folder,フォルダを選択
+media.refresh,刷新,Refresh,更新
+media.refreshTitle,重新扫描文件夹,Rescan folder,フォルダを再スキャン
+media.songTitleCol,歌名,Title,曲名
+media.artistCol,歌手,Artist,アーティスト
+media.durationCol,时长,Duration,長さ
+media.videoNameCol,名称,Name,名前
+media.scanning,正在扫描…,Scanning…,スキャン中…
+media.noSongs,这个文件夹里没有歌曲,No songs in this folder,このフォルダに曲はありません
+media.noVideos,这个文件夹里没有视频,No videos in this folder,このフォルダに動画はありません
+media.revealInExplorer,在资源管理器中打开,Reveal in Explorer,エクスプローラーで表示
+media.viewCover,查看封面,View Cover,カバーを表示
+media.primarySub,主字幕,Primary Subtitle,主字幕
+media.secondarySub,次字幕,Secondary Subtitle,副字幕
+media.subOff,关闭,Off,オフ
+media.subNone,无,None,なし
+media.subtitlesBtn,字幕,Subtitles,字幕
+media.subReadBtn,阅读,Read,閲覧
+media.subReadTitle,字幕阅读模式,Subtitle reading mode,字幕閲覧モード
+media.notPlaying,未在播放,Not Playing,再生停止中
+media.play,播放,Play,再生
+media.pause,暂停,Pause,一時停止
+media.prevTrack,上一首,Previous track,前の曲
+media.nextTrack,下一首,Next track,次の曲
+media.prevVideo,上一个,Previous video,前の動画
+media.nextVideo,下一个,Next video,次の動画
+media.modeSequential,顺序循环,Repeat All,リピート再生
+media.modeShuffle,随机,Shuffle,シャッフル
+media.modeSingle,单曲循环,Repeat One,1曲リピート
+media.playModeTitle,播放模式,Play Mode,再生モード
+media.mute,静音,Mute,ミュート
+media.unmute,取消静音,Unmute,ミュート解除
+media.progressAria,进度,Progress,再生位置
+media.volumeAria,音量,Volume,音量
+media.externalSubPrefix,外挂 · {name},External · {name},外部 · {name}
+media.embeddedSubPrefix,内嵌 {n},Embedded {n},埋め込み {n}
+lyrics.closeAria,关闭,Close,閉じる
+lyrics.empty,还没有正在播放的歌曲,No song is currently playing,再生中の曲はありません
+lyrics.noLyrics,暂无歌词,No lyrics available,歌詞がありません
+lyrics.noSubtitleSelected,当前未选择字幕,No subtitle selected,字幕が選択されていません
+lyrics.collapseTitle,收起歌词,Collapse lyrics,歌詞を閉じる
+lyrics.collapseVideoTitle,返回视频画面,Back to video,動画画面に戻る
+lyrics.collapseDefault,收起,Collapse,閉じる
+lyrics.trToggleTitle,切换原文/双语,Toggle original / bilingual,原文 / 対訳を切り替え
+lyrics.trBoth,词/译,Both,歌詞/訳
+lyrics.trSingle,词,Orig,歌詞
+lyrics.trBothTitle,当前：双语，点击仅显示主文本,Showing bilingual text; click for original only,現在：対訳表示（クリックで原文のみ）
+lyrics.trSingleTitle,当前：仅主文本，点击显示双语,Showing original only; click for bilingual,現在：原文のみ（クリックで対訳表示）
+lyrics.jumpAria,跳转到 {time},Jump to {time},{time} に移動
+lyrics.dictLabel,词典,Dictionaries,辞書
+lyrics.dictManageMenu,词典管理…,Dictionaries…,辞書管理…
+lyrics.dictManageTitle,词典管理,Dictionaries,辞書管理
+lyrics.dictEmpty,未找到词典,No dictionaries found,辞書が見つかりません
+lyrics.dictLoading,正在加载词典…,Loading dictionaries…,辞書を読み込み中…
+lyrics.dictBuilding,正在构建：{names}…,Building: {names}…,構築中: {names}…
+lyrics.dictImport,导入词典…,Import Dictionary…,辞書をインポート…
+lyrics.dictImportTitle,导入词典,Import Dictionary,辞書をインポート
+lyrics.dictImportFilter,词典文件 (*.zip;*.json;*.db)|*.zip;*.json;*.db|所有文件 (*.*)|*.*,Dictionary files (*.zip;*.json;*.db)|*.zip;*.json;*.db|All files (*.*)|*.*,辞書ファイル (*.zip;*.json;*.db)|*.zip;*.json;*.db|すべてのファイル (*.*)|*.*
+lyrics.dictRemove,移除,Remove,削除
+lyrics.dictConfig,配置,Config,設定
+lyrics.dictConfigBack,返回,Back,戻る
+lyrics.dictConfigReset,恢复默认,Reset,リセット
+lyrics.dictConfigDisplayTitle,显示内容,Display Content,表示内容
+lyrics.dictCfgShowReading,显示读音,Show Reading,読みを表示
+lyrics.dictCfgShowPos,显示词性,Show Part of Speech,品詞を表示
+lyrics.dictCfgShowZh,中文释义,Chinese Meanings,中国語訳
+lyrics.dictCfgShowEn,英文释义,English Meanings,英語訳
+lyrics.dictCfgShowExamples,显示例句,Show Examples,例文を表示
+lyrics.dictCfgShowExampleZh,例句翻译,Example Translations,例文の訳
+lyrics.dictCfgShowJlpt,JLPT 等级,JLPT Level,JLPT レベル
+lyrics.dictCfgShowRuby,振假名注音,Furigana (Ruby),ふりがな
+lyrics.dictCfgShowEtymology,词源与说明,Etymology & Notes,語源・補足
+lyrics.dictCfgShowRefs,参照与关联,References,参照・関連
+lyrics.dictCfgShowBadges,角标与年级,Badges & Marks,記号・学年
+lyrics.dictCfgShowNotes,注释与说明,Notes,注釈
+lyrics.dictCfgShowForms,词形与读音表,Forms Table,表記・読み表
+lyrics.dictCfgMaxMeanings,最大释义条数（0 为不限）,Max Meanings (0 = unlimited),最大語義数（0は無制限）
+lyrics.dictCfgMaxExamples,最大例句条数（0 为不限）,Max Examples (0 = unlimited),最大例文数（0は無制限）
+lyrics.dictOpenFolder,打开目录,Open Folder,フォルダを開く
+lyrics.dictRestoreDefaults,恢复默认词典,Restore Defaults,既定の辞書を復元
+lyrics.speechLabel,语音,Speech,音声
+lyrics.dictSpeechMenu,词典语音,Dictionary Speech,辞書音声
+lyrics.speechOff,不启用语音,Off,オフ
+lyrics.speechDisabled,未启用词典语音,Dictionary speech is off,辞書音声はオフです
+lyrics.speechSystemHint,可在 Windows「设置 → 时间和语言 → 语言和区域 → 日语」中安装或开启系统语言语音。,You can install or enable system speech voices in Windows Settings → Time & language → Language & region → Japanese.,Windows の「設定 → 時刻と言語 → 言語と地域 → 日本語」からシステム音声をインストールまたは有効化できます。
+lyrics.videoClarityMenu,视频清晰度,Video Clarity,映像の鮮明度
+lyrics.addNote,添加笔记,Add Note,ノートを追加
+lyrics.openNote,打开笔记,Open Note,ノートを開く
+lyrics.speakTitle,朗读发音,Pronounce,発音を読み上げ
+lyrics.noVoice,没有可用的日语语音,No Japanese voice available,利用可能な日本語音声がありません
+lyrics.speechMissingWarning,未检测到可用的系统日语语音，请在 Windows「设置 → 时间和语言 → 语言和区域 → 日语」安装语音。,No Japanese system voice detected. Please install one in Windows Settings → Time & language → Language & region → Japanese.,日本語のシステム音声が見つかりません。Windows の「設定 → 時刻と言語 → 言語と地域 → 日本語」から音声をインストールしてください。
+lyrics.speechInitError,无法初始化日语语音：{error},Unable to initialize Japanese speech: {error},日本語音声を初期化できませんでした：{error}
+lyrics.wordLoading,正在查询…,Looking up…,検索中…
+lyrics.wordEmpty,词库中没有这条释义,No definition found in dictionary,辞書に該当する意味が見つかりません
+notepad.titlePlaceholder,Note Pad,Note Pad,Note Pad
+notepad.titleAria,笔记名称,Note title,ノート名
+notepad.selectFolderPrompt,请选择笔记文件夹,Please select a notes folder,ノートフォルダを選択してください
+notepad.linkTitle,关联笔记文件夹,Link Notes Folder,ノートフォルダを関連付け
+notepad.linkDesc,选择一个本地文件夹用来存放你的 .txt 笔记与 .note 图片目录。,Choose a local folder to store your .txt notes and .note image folders.,ローカルフォルダを選択して .txt ノートと .note 画像フォルダを保存します。
+notepad.linkBtn,选择笔记文件夹,Select Notes Folder,ノートフォルダを選択
+notepad.pickFolderTitle,选择 Note Pad 笔记文件夹,Select Note Pad Notes Folder,Note Pad ノートフォルダを選択
+notepad.emptyTitle,还没有打开笔记,No note open,ノートが開かれていません
+notepad.emptyDesc,从左侧目录树选择一篇笔记，或新建一篇笔记开始记录。,Select a note from the tree on the left, or create a new note to start writing.,左のツリーからノートを選択するか、新しいノートを作成してください。
+notepad.untitled,未命名,Untitled,無題
+notepad.emptyMath,空公式,Empty Formula,空の数式
+notepad.mathPlaceholder,输入 LaTeX 公式（Esc 或点击外部完成渲染）,Enter LaTeX formula (Esc or click outside to render),LaTeX 数式を入力（Esc または外側をクリックで確定）
+notepad.copyImgTitle,以位图复制到剪贴板,Copy image to clipboard,画像をクリップボードにコピー
+notepad.deleteImgTitle,删除图片,Delete image,画像を削除
+notepad.unsaved,未保存…,Unsaved…,未保存…
+notepad.saving,保存中…,Saving…,保存中…
+notepad.saved,已自动保存,Saved,保存済み
+notepad.savedAt,已自动保存 {time},Saved {time},自動保存済み {time}
+notepad.saveFailed,保存失败,Save failed,保存に失敗しました
+notepad.loading,正在载入…,Loading…,読み込み中…
+notepad.loadFailed,载入失败,Failed to load,読み込みに失敗しました
+notepad.copiedBitmap,已复制图片到剪贴板（位图）,Image copied to clipboard,画像をクリップボードにコピーしました
+notepad.copyImgFailed,复制图片失败,Failed to copy image,画像のコピーに失敗しました
+notepad.copyingMixed,正在写入文字与 {n} 张图片到剪贴板…,Copying text and {n} images to clipboard…,テキストと {n} 枚の画像をコピー中…
+notepad.copiedTextAndImages,已复制文字并逆序写入 {n} 张图片到剪贴板,Copied text and {n} images to clipboard,テキストと {n} 枚の画像をクリップボードにコピーしました
+notepad.copiedImages,已逆序写入 {n} 张图片到剪贴板,Copied {n} images to clipboard,クリップボードに {n} 枚の画像をコピーしました
+notepad.copiedText,已复制文字到剪贴板,Text copied to clipboard,テキストをクリップボードにコピーしました
+notepad.copyFailed,复制失败,Copy failed,コピーに失敗しました
+notepad.cleared,已清空,Cleared,クリアしました
+notepad.clearedToast,已清空笔记和图片,Cleared note and images,ノートと画像をクリアしました
+notepad.dirReadError,无法读取目录,Unable to read folder,フォルダを読み込めません
+notepad.emptyDirHint,空文件夹，点击 + 新建笔记,Empty folder; click + to create a note,空のフォルダです。「+」で新規ノートを作成できます
+notepad.dirLoadFailed,目录读取失败,Failed to read folder,フォルダの読み込みに失敗しました
+notepad.noRoot,未关联文件夹,No folder linked,フォルダが関連付けられていません
+notepad.createFailed,新建笔记失败,Failed to create note,ノートの作成に失敗しました
+notepad.renameExists,同名笔记已存在,A note with this name already exists,同じ名前のノートが既に存在します
+notepad.folderExists,同名文件夹已存在,A folder with this name already exists,同じ名前のフォルダが既に存在します
+notepad.folderInvalid,名称无效或无法创建（不能以 .note 结尾）,Invalid name or cannot create (cannot end with .note),無効な名前か作成できません（.note で終われません）
+notepad.renameNoteTitle,重命名笔记,Rename Note,ノート名の変更
+notepad.renamePlaceholder,输入新名称,Enter new name,新しい名前を入力
+notepad.renameInvalid,重命名失败（不能以 .note 结尾）,Rename failed (cannot end with .note),名前の変更に失敗しました（.note で終われません）
+notepad.targetExists,目标名称已存在,Target name already exists,対象の名前が既に存在します
+notepad.moveExists,目标位置已存在同名项目,An item with the same name already exists at the destination,移動先に同じ名前の項目が既に存在します
+notepad.moveIntoSelf,不能移动到自身子目录,Cannot move into its own subfolder,自身のサブフォルダには移動できません
+notepad.moveFailed,移动失败,Move failed,移動に失敗しました
+notepad.menuPopout,在新窗口打开,Open in New Window,新しいウィンドウで開く
+notepad.menuPin,置顶,Pin,ピン留め
+notepad.menuUnpin,取消置顶,Unpin,ピン留め解除
+notepad.menuCopyPath,复制路径,Copy Path,パスをコピー
+notepad.copiedPath,已复制路径,Path copied,パスをコピーしました
+notepad.menuReveal,在资源管理器打开,Reveal in Explorer,エクスプローラーで表示
+notepad.pin,置顶,Pin,最前面に固定
+notepad.pinned,已置顶,Pinned,固定中
+notepad.pinTitle,切换窗口置顶,Toggle always on top,常に手前に表示を切り替え
+notepad.popupTitle,{name} - Note Pad,{name} - Note Pad,{name} - Note Pad
+notepad.codeCopy,复制,Copy,コピー
+notepad.codeCopyTitle,复制代码,Copy code,コードをコピー
+notepad.codePlaceholder,输入代码…,Enter code…,コードを入力…
+sidebar.newAlbum,新建相册,New Album,新規アルバム
+notepad.copiedInternal,已复制内容与 {n} 张图片（仅内部粘贴）,Copied text and {n} images (internal paste only),テキストと {n} 枚の画像をコピーしました（アプリ内貼り付け用）
+notepad.menuCopyToClipboard,复制到剪贴板,Copy to Clipboard,クリップボードにコピー
+titlebar.moveToNewWindow,移动到新建窗口,Move to New Window,新しいウィンドウに移動
+titlebar.moveSelectedToNewWindow,移动到新建窗口 ({n}),Move {n} Tabs to New Window,選択した {n} 件を新しいウィンドウに移動
+notepad.newAlbumTitle,新建相册,New Album,新規アルバム
+notepad.newAlbumPlaceholder,输入相册名称,Enter album name,アルバム名を入力
+notepad.albumExists,同名相册已存在,An album with this name already exists,同じ名前のアルバムが既に存在します
+notepad.albumInvalid,相册名称无效或无法创建,Invalid album name or cannot create,アルバム名が無効か作成できません
+notepad.renameAlbumTitle,重命名相册,Rename Album,アルバム名の変更
+notepad.copiedToAlbum,已复制 {n} 项到相册,Copied {n} items to album,アルバムに {n} 件コピーしました
+modal.cancel,取消,Cancel,キャンセル
+modal.ok,确定,OK,OK
+dialog.pickFolder,选择文件夹,Select Folder,フォルダを選択
+dialog.pickIcon,选择应用图标图片,Select App Icon Image,アプリアイコン画像を選択
+dialog.iconFilter,图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico|所有文件 (*.*)|*.*,Image files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico|All files (*.*)|*.*,画像ファイル (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico|すべてのファイル (*.*)|*.*
+fs.destMissing,目标文件夹不存在,Destination folder does not exist,保存先フォルダが存在しません
+fs.alreadyExists,已存在同名文件或文件夹,A file or folder with this name already exists,同じ名前のファイルまたはフォルダが既に存在します
+fs.createFolderFailed,无法创建文件夹,Unable to create folder,フォルダを作成できませんでした
+fs.folderNotFound,找不到文件夹,Folder not found,フォルダが見つかりません
+fs.cannotRenameFolder,无法重命名此文件夹,Cannot rename this folder,このフォルダの名前を変更できません
+fs.folderInUse,重命名失败，文件夹可能正在被占用,Rename failed; the folder may be in use,名前の変更に失敗しました。フォルダが使用中の可能性があります
+fs.nameEmpty,名称不能为空,Name cannot be empty,名前を入力してください
+fs.nameInvalid,名称无效,Invalid name,無効な名前です
+fs.nameTrailingDotOrSpace,名称不能以空格或点结尾,Name cannot end with a space or period,名前の末尾にスペースやピリオドは使えません
+fs.nameIllegalChars,名称包含非法字符,Name contains invalid characters,名前に使用できない文字が含まれています
+fs.defaultImageName,图片.png,Image.png,画像.png
+settings.title,设置,Settings,設定
+settings.language,语言,Language,言語
+settings.icon,应用图标,App Icon,アプリアイコン
+settings.pickIcon,选择图片…,Choose Image…,画像を選択…
+settings.resetIcon,恢复默认图标,Reset to Default,デフォルトに戻す
+settings.cropHint,拖动调整位置，滚轮或滑块缩放,Drag to position, scroll or slide to zoom,ドラッグで位置調整、ホイールやスライダーで拡大縮小
+settings.zoom,缩放,Zoom,拡大率
+settings.iconFailed,设置图标失败，请选择有效的图片文件,Failed to set icon. Please choose a valid image file.,アイコンの設定に失敗しました。有効な画像ファイルを選択してください。
+settings.iconCustom,已自定义图标,Custom icon active,カスタムアイコンを使用中
+settings.iconDefault,默认图标,Default icon,デフォルトアイコン
+titlebar.sidebarLeft,侧边栏移至右侧,Move sidebar to right,サイドバーを右へ移動
+titlebar.sidebarRight,侧边栏移至左侧,Move sidebar to left,サイドバーを左へ移動
+titlebar.sidebarHideHint,右键隐藏侧边栏,Right-click to hide sidebar,右クリックでサイドバーを非表示
+titlebar.sidebarShowHint,右键显示侧边栏,Right-click to show sidebar,右クリックでサイドバーを表示
+settings.adjustIcon,调整区域,Adjust Area,範囲を調整
+settings.cropTitle,剪裁和旋转,Crop & Rotate,切り抜きと回転
+settings.rotate,旋转,Rotate,回転
+settings.saveIcon,保存,Save,保存
+palette.searchNotesPlaceholder,输入笔记标题搜索，或输入 > 运行命令…,Search notes by title, or type > for commands…,ノート名で検索、または > でコマンド…
+palette.commandPlaceholder,输入命令…,Type a command…,コマンドを入力…
+palette.themePlaceholder,选择颜色主题…,Select Color Theme…,カラーテーマを選択…
+palette.cmdTheme,颜色主题,Color Theme,カラーテーマ
+palette.noNotes,没有匹配的笔记,No matching notes,一致するノートがありません
+palette.noRoot,尚未关联笔记文件夹,No notes folder linked,ノートフォルダが未設定です
+palette.noCommands,没有匹配的命令,No matching commands,一致するコマンドがありません
+palette.currentTag,当前,Current,現在
+annotate.selectTool,选择 / 移动,Select / Move,選択 / 移動
+annotate.rectTool,绘制矩形框,Draw Rectangle,四角形を描画
+annotate.borderColor,边框,Border,枠線
+annotate.deleteBox,删除选中框 (Delete),Delete Selected (Delete),選択枠を削除 (Delete)
+settings.defaultImageScale,默认图片倍率,Default Image Scale,デフォルト画像倍率
+pictures.closeLightbox,关闭,Close,閉じる
+pictures.defaultScaleTitle,默认图片倍率,Default image scale,デフォルト画像倍率
+notepad.menuCutToClipboard,剪切到剪贴板,Cut to Clipboard,クリップボードに切り取り
+pictures.zoomReset,重置,Reset,リセット
+bottom.toggleShow,显示播放栏,Show player bar,プレーヤーバーを表示
+bottom.toggleHide,隐藏播放栏,Hide player bar,プレーヤーバーを隠す
+repeat.title,单句跟读,Sentence Repeat,単文リピート
+repeat.toggleTitle,单句重复播放（左右键切句）,Repeat each sentence (Left/Right to switch),単文リピート再生（左右キーで切替）
+repeat.countLabel,循环次数,Repeats,繰り返し回数
+repeat.spanLabel,每次句数,Lines,句数
+repeat.pauseLabel,停顿时间,Pause,一時停止
+repeat.timesUnit,{n} 次,{n}×,{n} 回
+repeat.linesUnit,{n} 句,{n} lines,{n} 文
+repeat.secUnit,{n}s,{n}s,{n}秒
+repeat.pausing,停顿中,Pausing,一時停止中
+settings.debugMode,调试模式,Debug Mode,デバッグモード
+settings.debugModeHint,显示时间轴等调试信息,Show debug overlays such as timestamps,タイムスタンプなどのデバッグ情報を表示
+media.lastPlayed,上次播放,Last played,前回の再生
+media.continuePlaying,继续播放,Continue,続きから再生
+palette.cmdKeybindings,查看快捷键,Keyboard Shortcuts,キーボードショートカット
+kb.title,快捷键一览,Keyboard Shortcuts,キーボードショートカット
+kb.searchPlaceholder,搜索操作或按键…,Search action or key…,操作またはキーを検索…
+kb.empty,没有匹配的快捷键,No matching shortcuts,一致するショートカットがありません
+kb.footerHint,可在 %APPDATA%\Viwer\keybindings.json 中按集合覆盖配置,Override per group in %APPDATA%\Viwer\keybindings.json,%APPDATA%\Viwer\keybindings.json でグループ別に上書き可能
+kb.customBadge,已自定义,Custom,カスタム
+kb.group.global,全局,Global,グローバル
+kb.group.globalDesc,在任意页面可用,Available across views,どの画面でも使用可能
+kb.group.pictures,浏览,Browse,ブラウズ
+kb.group.picturesDesc,在文件网格浏览时可用,Active in browse grid view,グリッド表示で有効
+kb.group.lightbox,图片灯箱,Lightbox,ライトボックス
+kb.group.lightboxDesc,全屏查看图片时可用,Active in image lightbox,画像の拡大表示で有効
+kb.group.media,媒体与字幕,Media & Subtitles,メディアと字幕
+kb.group.mediaDesc,播放歌曲、视频与单句跟读时可用,Active in lyrics/video playback & repeat,歌詞・動画再生とリピート時に有効
+kb.group.notepad,笔记编辑器,Notepad Editor,ノートエディタ
+kb.group.notepadDesc,编辑本地笔记正文时可用,Active while editing note text,ノート編集時に有効
+kb.group.codeBlock,代码块,Code Block,コードブロック
+kb.group.codeBlockDesc,光标位于笔记代码块内部时可用,Active inside a note code block,コードブロック内で有効
+kb.act.quickOpen,快速打开笔记,Quick Open Note,ノートをクイックオープン
+kb.act.commandPalette,打开命令面板,Open Command Palette,コマンドパレットを開く
+kb.act.openKeybindings,查看快捷键,Show Keyboard Shortcuts,ショートカット一覧を表示
+kb.act.toggleStage,展开 / 收起播放舞台,Toggle Lyrics / Video Stage,ステージを表示 / 格納
+kb.act.scrollUp,向上滚动当前视图,Scroll Up Active View,現在のビューを上にスクロール
+kb.act.scrollDown,向下滚动当前视图,Scroll Down Active View,現在のビューを下にスクロール
+kb.act.picturesParent,返回上级文件夹,Go to Parent Folder,親フォルダへ移動
+kb.act.picturesPrev,向左选择项目,Select Previous Item,前の項目を選択
+kb.act.picturesNext,向右选择项目,Select Next Item,次の項目を選択
+kb.act.picturesUp,向上选择项目,Select Item Above,上の項目を選択
+kb.act.picturesDown,向下选择项目,Select Item Below,下の項目を選択
+kb.act.picturesOpen,打开选中项目,Open Selected Item,選択項目を開く
+kb.act.lightboxPrev,上一张图片,Previous Image,前の画像
+kb.act.lightboxNext,下一张图片,Next Image,次の画像
+kb.act.lightboxZoomIn,放大图片,Zoom In,拡大
+kb.act.lightboxZoomOut,缩小图片,Zoom Out,縮小
+kb.act.lightboxZoomReset,重置图片倍率,Reset Zoom,倍率をリセット
+kb.act.playPause,播放 / 暂停,Play / Pause,再生 / 一時停止
+kb.act.repeatPrev,跟读上一句,Previous Repeat Sentence,前の文へ（リピート）
+kb.act.repeatNext,跟读下一句,Next Repeat Sentence,次の文へ（リピート）
+kb.act.notepadSave,立即保存笔记,Save Note,ノートを保存
+kb.act.notepadUndo,撤销,Undo,元に戻す
+kb.act.notepadRedo,重做,Redo,やり直し
+kb.act.notepadSelectAll,全选笔记内容,Select All,すべて選択
+kb.act.notepadCopy,复制（文本 / 图片）,Copy (Text / Image),コピー（テキスト / 画像）
+kb.act.notepadCut,剪切（文本 / 图片）,Cut (Text / Image),切り取り（テキスト / 画像）
+kb.act.notepadIndent,增加缩进,Indent,インデント
+kb.act.notepadOutdent,减少缩进,Outdent,インデント解除
+kb.act.notepadHome,切换行首 / 缩进处,Toggle Smart Home,行頭 / インデント先頭へ切替
+kb.act.codeUndo,代码块撤销,Code Undo,コード元に戻す
+kb.act.codeRedo,代码块重做,Code Redo,コードやり直し
+kb.act.codeBlockIndent,代码块整体右缩进,Indent Code Block,コードブロックをインデント
+kb.act.codeBlockOutdent,代码块整体左缩进,Outdent Code Block,コードブロックのインデント解除
+kb.act.codeMoveLineUp,上移当前行,Move Line Up,行を上へ移動
+kb.act.codeMoveLineDown,下移当前行,Move Line Down,行を下へ移動
+kb.act.codeDupLineUp,向上复制当前行,Duplicate Line Up,行を上へ複製
+kb.act.codeDupLineDown,向下复制当前行,Duplicate Line Down,行を下へ複製
+kb.act.codeInsertLineBelow,在下方插入新行,Insert Line Below,下に新しい行を挿入
+kb.act.codeInsertLineAbove,在上方插入新行,Insert Line Above,上に新しい行を挿入
+kb.act.codeExit,退出代码块到下一行,Exit Code Block,コードブロックから抜ける
+notepad.tableInsertRowAbove,在上方插入行,Insert Row Above,上に行を挿入
+notepad.tableInsertRowBelow,在下方插入行,Insert Row Below,下に行を挿入
+notepad.tableInsertColLeft,在左侧插入列,Insert Column Left,左に列を挿入
+notepad.tableInsertColRight,在右侧插入列,Insert Column Right,右に列を挿入
+notepad.tableDeleteRow,删除当前行,Delete Row,この行を削除
+notepad.tableDeleteCol,删除当前列,Delete Column,この列を削除
+notepad.tableDelete,删除表格,Delete Table,テーブルを削除
+notepad.tableAddRow,添加一行,Add Row,行を追加
+notepad.tableAddCol,添加一列,Add Column,列を追加

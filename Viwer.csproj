@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -11,27 +11,118 @@
     <RootNamespace>Viwer</RootNamespace>
     <AssemblyName>Viwer</AssemblyName>
     <Version>1.0.0</Version>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Module\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);modules\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <Page Remove="src\App.xaml" />
+    <ApplicationDefinition Include="src\App.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
-    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="Module\JpDict\JpDict.Core\JpDict.Core.csproj" />
+    <ProjectReference Include="modules\dict\csharp\Dict.Core.csproj" />
+    <ProjectReference Include="modules\i18n\csharp\I18n.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="web\**\*">
+    <I18nTsInputs Include="modules\i18n\ts\src\**\*.ts;modules\i18n\ts\tsconfig.json" />
+    <DictTsInputs Include="modules\dict\ts\src\**\*.ts;modules\dict\ts\tsconfig.json" />
+    <ModalTsInputs Include="modules\modal\ts\src\**\*.ts;modules\modal\ts\tsconfig.json" />
+    <WebTsInputs Include="web\src\**\*.ts;web\src\**\*.d.ts;web\tsconfig.json" />
+  </ItemGroup>
+
+  <Target Name="BuildI18nTs"
+          BeforeTargets="AssignTargetPaths;BuildWebTs"
+          Inputs="@(I18nTsInputs)"
+          Outputs="modules\i18n\ts\dist\index.js"
+          Condition="Exists('modules\i18n\ts\node_modules\.bin\tsc.cmd')">
+    <Exec Command="npm run build" WorkingDirectory="modules\i18n\ts" />
+  </Target>
+
+  <Target Name="BuildDictTs"
+          BeforeTargets="AssignTargetPaths;BuildWebTs"
+          Inputs="@(DictTsInputs)"
+          Outputs="modules\dict\ts\dist\index.js"
+          Condition="Exists('modules\dict\ts\tsconfig.json')">
+    <PropertyGroup>
+      <_DictTscCmd Condition="Exists('modules\dict\ts\node_modules\.bin\tsc.cmd')">node_modules\.bin\tsc.cmd</_DictTscCmd>
+      <_DictTscCmd Condition="'$(_DictTscCmd)' == '' and Exists('modules\i18n\ts\node_modules\.bin\tsc.cmd')">..\..\i18n\ts\node_modules\.bin\tsc.cmd</_DictTscCmd>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_DictTscCmd)&quot; -p tsconfig.json" WorkingDirectory="modules\dict\ts" Condition="'$(_DictTscCmd)' != ''" />
+    <ItemGroup>
+      <_DictDistFiles Include="modules\dict\ts\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DictDistFiles)"
+          DestinationFiles="@(_DictDistFiles->'web\vendor\dict\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="BuildModalTs"
+          BeforeTargets="AssignTargetPaths;BuildWebTs"
+          Inputs="@(ModalTsInputs)"
+          Outputs="modules\modal\ts\dist\index.js"
+          Condition="Exists('modules\modal\ts\tsconfig.json')">
+    <PropertyGroup>
+      <_ModalTscCmd Condition="Exists('modules\modal\ts\node_modules\.bin\tsc.cmd')">node_modules\.bin\tsc.cmd</_ModalTscCmd>
+      <_ModalTscCmd Condition="'$(_ModalTscCmd)' == '' and Exists('modules\i18n\ts\node_modules\.bin\tsc.cmd')">..\..\i18n\ts\node_modules\.bin\tsc.cmd</_ModalTscCmd>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_ModalTscCmd)&quot; -p tsconfig.json" WorkingDirectory="modules\modal\ts" Condition="'$(_ModalTscCmd)' != ''" />
+    <ItemGroup>
+      <_ModalDistFiles Include="modules\modal\ts\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ModalDistFiles)"
+          DestinationFiles="@(_ModalDistFiles->'web\vendor\modal\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <Content Remove="modules\modal\ts\dist\**\*" />
+      <Content Remove="web\vendor\modal\**\*" />
+      <Content Include="web\vendor\modal\**\*.js">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildWebTs"
+          BeforeTargets="AssignTargetPaths"
+          Condition="Exists('web\tsconfig.json')">
+    <PropertyGroup>
+      <_WebTscCmd Condition="Exists('web\node_modules\.bin\tsc.cmd')">node_modules\.bin\tsc.cmd</_WebTscCmd>
+      <_WebTscCmd Condition="'$(_WebTscCmd)' == '' and Exists('modules\i18n\ts\node_modules\.bin\tsc.cmd')">..\modules\i18n\ts\node_modules\.bin\tsc.cmd</_WebTscCmd>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_WebTscCmd)&quot; -p tsconfig.json" WorkingDirectory="web" Condition="'$(_WebTscCmd)' != ''" />
+    <ItemGroup>
+      <Content Remove="web\js\**\*" />
+      <Content Include="web\js\**\*.js">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <Content Include="web\**\*" Exclude="web\src\**\*;web\node_modules\**\*;web\tsconfig.json;web\package.json;web\package-lock.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="dicts-raw\**\*">
+    <Content Include="default-dicts\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="i18n\**\*">
+    <Content Include="config\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="modules\i18n\ts\dist\**\*.js">
+      <Link>web\vendor\i18n\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="modules\dict\ts\dist\**\*.js">
+      <Link>web\vendor\dict\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="modules\modal\ts\dist\**\*.js">
+      <Link>web\vendor\modal\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

@@ -1,27 +1,38 @@
 # Viwer
 
-本地 Windows 应用，用 .NET 8 WPF 开窗口，界面画在一块铺满的 WebView2 里（普通 HTML / CSS / JS）。用来浏览本地图片、播放本地歌曲与视频，以及管理本地笔记（Notepad）。
+本地 Windows 应用，基于 **.NET 10 WPF + WebView2**，前端使用 **TypeScript**（`web/src/` 编译为原生 ESM 输出至 `web/js/`）。
 
 ```
-Viwer.csproj
-App.xaml / MainWindow.xaml       主窗口（内嵌 WebView2）
-MainWindow.xaml.cs               主窗口 WebView2 启动与宿主接入
-NotepadWindow.xaml / .xaml.cs    独立笔记小窗（支持置顶与跨窗同步）
-start.bat                        构建并启动 Debug
-Host/                            本地文件、媒体、标签、笔记存储、词典、主题、快捷键、设置
-i18n/                            多语言文案（strings.csv）
-web/                             界面（index.html、notepad-popup.html、styles.css、js/、config/、vendor/）
-workspace/                       当前工作的文档、记录和状态
-bin/  obj/                       构建输出
+Viwer.csproj                   主项目（net10.0-windows）
+start.bat                      构建并启动 Debug
+src/                           WPF 窗口与后端源码（App / MainWindow / NotepadWindow / Host）
+config/                        内置配置（i18n/、themes/、keybindings.json）
+default-dicts/                 内置默认日语词典原始包
+modules/                       内嵌类库（dict、i18n，均为 csharp + ts 双端模块）
+web/src/                       前端 TypeScript 源码
+web/js/                        tsc 编译产物（.gitignore，自动生成）
+web/css/ / vendor/             样式与第三方库
+docs/                          架构与速查文档
 ```
 
-## Notepad（笔记功能）
+## 文档索引
 
-- 后端在 `Host/NotepadStore.cs`（经 `Host/FileBridge.cs` 暴露给前端），前端核心在 `web/js/notepad.js` 与 `web/js/notepad-popup.js`。
-- 笔记存储于关联的本地根目录：纯文本为 `<name>.txt`；插入图片后自动转为 `<name>.note/` 目录（内含 `<name>.txt`、图片文件及 `.data.json` 图片标注）；相册为 `<name>.photo-album/` 目录，可从“图片”和“标签”拖入复制内容，点击直接在图片视图打开。
-- 编辑器支持块级内容（标题 `>`、闭合 `<`、图片与标注灯箱、代码块、KaTeX 行内/块级公式）、`Ctrl+上下` 滚动视图、独立小窗编辑与跨窗同步。
-- 复制行为：单选文字或单张图片走系统剪贴板；同时选中文字与图片（或多图）时，普通 `Ctrl+C` 仅写入 Viwer 内部剪贴板供跨笔记 `Ctrl+V` 图文粘贴，右键菜单「复制到剪贴板」才会按历史剪贴板方式写入系统剪贴板。
+- [docs/architecture.md](docs/architecture.md)：分层架构、构建链路与模块边界
+- [docs/feature-map.md](docs/feature-map.md)：功能 → 文件定位速查
+- [docs/config-and-storage.md](docs/config-and-storage.md)：数据目录、笔记磁盘格式与配置扩展
+- [docs/keybindings.md](docs/keybindings.md)：分集合快捷键架构与覆盖配置
+- [docs/bridge-contract.md](docs/bridge-contract.md)：前后端通信约定与消息类型
 
-## 验证
+> 维护约定：调整模块边界、存储格式或通信契约时同步更新对应文档；不记录易变的功能细节。
 
-修改之后，如果应用正在运行, 则关闭当前应用重新构建启动; 如需要测试，优先选择用 CDP 附着 `http://127.0.0.1:27832` 做轻量的冒烟检查，步骤见 `.agents/skills/viwer-cdp`。
+## 开发与启动
+
+- 前端脚本只在 `web/src/**/*.ts` 修改，禁止编辑 `web/js/`；相对导入需带 `.js` 扩展名。
+- `dotnet build` 会自动编译 TS；也可单独运行 `tsc -p web/tsconfig.json --noEmit` 校验类型。
+- 修改完成后：关闭正在运行的 `Viwer.exe` → 重新构建 → 成功启动即可，**无需自行走测试流程**（由用户测试）。仅在需要排查页面问题或用户明确要求时，再使用 CDP（见 `.agents/skills/viwer-cdp/SKILL.md`）。
+- 启动 `Viwer.exe` 时需使用后台守护模式（`IsDaemon: true`）配合 `Start-Process -Wait`（`Viwer.exe` 为 WinExe 窗口程序，不加 `-Wait` 或不设守护会导致命令结束时窗口被立即回收）：
+
+```powershell
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=27832 --remote-allow-origins=*"
+Start-Process -FilePath "bin\Debug\net10.0-windows10.0.19041.0\Viwer.exe" -WorkingDirectory "bin\Debug\net10.0-windows10.0.19041.0" -Wait
+```

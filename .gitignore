@@ -42,9 +42,11 @@ artifacts/
 # WebView2 runtime data (if ever created locally)
 *.WebView2/
 
-# Project data: large dictionary databases and raw archives
-dicts/*.db
-Module/JpDict/data/
+# Frontend TypeScript build output & dependencies
+web/js/
+web/node_modules/
+
+# SQLite sidecar files
 *.db-wal
 *.db-shm
 *.db-journal

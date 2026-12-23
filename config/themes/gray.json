@@ -1,0 +1,45 @@
+{
+  "id": "gray",
+  "name": "Medium Gray",
+  "labels": {
+    "zh-CN": "中灰",
+    "en": "Medium Gray",
+    "ja": "ミディアムグレー"
+  },
+  "colorScheme": "dark",
+  "titleBar": {
+    "background": "#34373D",
+    "border": "#444850",
+    "foreground": "#F0F2F6",
+    "divider": "#555A64",
+    "hover": "#16FFFFFF",
+    "pressed": "#24FFFFFF"
+  },
+  "colors": {
+    "--bg": "#373B42",
+    "--surface": "#3F444C",
+    "--surface-subtle": "#474C56",
+    "--code-bg": "#343840",
+    "--code-border": "#4F5561",
+    "--sidebar": "#33363C",
+    "--sidebar-text": "#E8EBF0",
+    "--line": "#4B505A",
+    "--line-strong": "#5D636F",
+    "--text": "#F3F5F8",
+    "--muted": "#B9C0CC",
+    "--accent": "#C46262",
+    "--accent-hover": "#D27272",
+    "--select": "rgba(196, 98, 98, 0.16)",
+    "--hover": "rgba(255, 255, 255, 0.07)",
+    "--active": "rgba(255, 255, 255, 0.12)",
+    "--dragover": "rgba(196, 98, 98, 0.10)",
+    "--indent-guide": "rgba(236, 238, 242, 0.13)",
+    "--tree-guide": "rgba(236, 238, 242, 0.16)",
+    "--shadow": "0 14px 36px rgba(0, 0, 0, 0.34)",
+    "--backdrop": "rgba(15, 17, 20, 0.52)",
+    "--palette-bg": "#3E424A",
+    "--palette-border": "#585E6A",
+    "--palette-active": "#4E5460",
+    "--danger": "#CE6464"
+  }
+}

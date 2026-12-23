@@ -1,0 +1,54 @@
+{
+  "global": {
+    "quickOpen": "Ctrl+P",
+    "commandPalette": "Ctrl+Shift+P",
+    "openKeybindings": "Ctrl+K",
+    "toggleStage": "Ctrl+L",
+    "scrollUp": "Ctrl+ArrowUp",
+    "scrollDown": "Ctrl+ArrowDown"
+  },
+  "pictures": {
+    "picturesParent": ["Backspace", "Alt+ArrowUp"],
+    "picturesPrev": "ArrowLeft",
+    "picturesNext": "ArrowRight",
+    "picturesUp": "ArrowUp",
+    "picturesDown": "ArrowDown",
+    "picturesOpen": "Enter"
+  },
+  "lightbox": {
+    "lightboxPrev": "ArrowLeft",
+    "lightboxNext": "ArrowRight",
+    "lightboxZoomIn": ["Ctrl+=", "Ctrl++", "Ctrl+NumpadAdd"],
+    "lightboxZoomOut": ["Ctrl+-", "Ctrl+_", "Ctrl+NumpadSubtract"],
+    "lightboxZoomReset": ["Ctrl+0", "Ctrl+Numpad0"]
+  },
+  "media": {
+    "playPause": "Space",
+    "repeatPrev": "ArrowLeft",
+    "repeatNext": "ArrowRight"
+  },
+  "notepad": {
+    "notepadSave": "Ctrl+S",
+    "notepadUndo": "Ctrl+Z",
+    "notepadRedo": ["Ctrl+Y", "Ctrl+Shift+Z"],
+    "notepadSelectAll": "Ctrl+A",
+    "notepadCopy": "Ctrl+C",
+    "notepadCut": "Ctrl+X",
+    "notepadIndent": "Tab",
+    "notepadOutdent": "Shift+Tab",
+    "notepadHome": "Home"
+  },
+  "codeBlock": {
+    "codeUndo": "Ctrl+Z",
+    "codeRedo": ["Ctrl+Y", "Ctrl+Shift+Z"],
+    "codeBlockIndent": "Ctrl+]",
+    "codeBlockOutdent": "Ctrl+[",
+    "codeMoveLineUp": "Alt+ArrowUp",
+    "codeMoveLineDown": "Alt+ArrowDown",
+    "codeDupLineUp": "Shift+Alt+ArrowUp",
+    "codeDupLineDown": "Shift+Alt+ArrowDown",
+    "codeInsertLineBelow": "Ctrl+Enter",
+    "codeInsertLineAbove": "Ctrl+Shift+Enter",
+    "codeExit": "Escape"
+  }
+}
