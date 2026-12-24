@@ -102,7 +102,13 @@ export function clearCueLine(): void {
 }
 
 export function positionCueLine(): void {
-  if (!videoPictureOpen() || !lastCueHtml) return;
+  if (!videoPictureOpen()) return;
+  if (state.videoSubtitleBelow) {
+    ui.cueLine.style.top = '';
+    ui.cueLine.style.bottom = '';
+    return;
+  }
+  if (!lastCueHtml) return;
   const stageW = ui.videoFrame.clientWidth;
   const stageH = ui.videoFrame.clientHeight;
   if (stageW <= 0 || stageH <= 0) return;

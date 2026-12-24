@@ -535,6 +535,31 @@ async function createNewNoteInstant(parentDir?: string): Promise<void> {
   }
 }
 
+async function createNewNoteFromClipboard(parentDir?: string): Promise<void> {
+  if (!state.notepadRootDirectory) {
+    await pickWorkspaceFolder();
+    if (!state.notepadRootDirectory) return;
+  }
+  const targetDir = parentDir || state.notepadRootDirectory;
+  try {
+    const raw = await bridge.notepadCreateNoteFromClipboard(state.notepadRootDirectory, targetDir);
+    const res = JSON.parse(raw || '{}') as NotepadPathResponse;
+    if (!res.ok || !res.path) {
+      mainController?.showToast(res.reason === 'empty' ? t('notepad.clipboardEmpty') : t('notepad.createFailed'));
+      return;
+    }
+    if (parentDir) {
+      expandedFolders.add(norm(parentDir));
+      syncExpandedFoldersToState();
+    }
+    await refreshNotepadTree();
+    hooks.showView('notepad');
+    await openNote(res.path);
+  } catch {
+    mainController?.showToast(t('notepad.createFailed'));
+  }
+}
+
 async function commitMainTitleRename(): Promise<void> {
   if (!ui.notepadTitle || ui.notepadTitle.disabled) return;
   if (!state.notepadRootDirectory || !state.notepadLastNotePath) return;
@@ -1083,6 +1108,7 @@ export function bindNotepadEvents(): void {
       }
     }
     if (ui.npMenuNewNote) ui.npMenuNewNote.hidden = !isFolder || isAlbum;
+    if (ui.npMenuCopyToNewNote) ui.npMenuCopyToNewNote.hidden = !isFolder || isAlbum;
     if (ui.npMenuNewFolder) ui.npMenuNewFolder.hidden = !isFolder || isAlbum;
     if (ui.npMenuNewAlbum) ui.npMenuNewAlbum.hidden = !isFolder || isAlbum;
     if (ui.npMenuRename) ui.npMenuRename.hidden = isRoot;
@@ -1187,6 +1213,12 @@ export function bindNotepadEvents(): void {
     const target = treeMenuTarget;
     hideNotepadTreeMenu();
     if (target && target.isFolder) void createNewNoteInstant(target.path);
+  });
+
+  ui.npMenuCopyToNewNote?.addEventListener('click', () => {
+    const target = treeMenuTarget;
+    hideNotepadTreeMenu();
+    if (target && target.isFolder && !target.isAlbum) void createNewNoteFromClipboard(target.path);
   });
 
   ui.npMenuNewFolder?.addEventListener('click', () => {

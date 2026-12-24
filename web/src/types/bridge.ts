@@ -272,6 +272,7 @@ export interface HostBridgeRaw {
   notepadLoadNote(rootDir: string, notePath: string): Promise<string>;
   notepadSaveNote(json: string): Promise<string>;
   notepadCreateNote(rootDir: string, parentDir: string, name: string): Promise<string>;
+  notepadCreateNoteFromClipboard(rootDir: string, parentDir: string): Promise<string>;
   notepadImageNoteInfo(rootDir: string, imagePath: string): Promise<string>;
   notepadEnsureImageNote(rootDir: string, imagePath: string): Promise<string>;
   notepadEnsurePlainImageNote(rootDir: string, imagePath: string): Promise<string>;

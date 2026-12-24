@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -57,6 +59,390 @@ internal static partial class NotepadStore
             return Task.FromResult(Fail("invalid-path"));
 
         return OnUi(() => PasteImageCore(fullNote));
+    }
+
+    public static async Task<string> CreateNoteFromClipboardAsync(string? rootDir, string? parentDir)
+    {
+        if (!TryNormalizeRoot(rootDir, out var root))
+            return Fail("no-root");
+
+        var targetParent = string.IsNullOrWhiteSpace(parentDir) ? root : parentDir;
+        if (!TryResolveInsideRoot(root, targetParent, out var fullParent) || !Directory.Exists(fullParent))
+            return Fail("invalid-path");
+
+        if (fullParent.EndsWith(AlbumSuffix, StringComparison.OrdinalIgnoreCase))
+            return Fail("invalid-path");
+
+        InternalClipboardEntry? internalEntry = null;
+        var currentSeq = GetClipboardSequenceNumber();
+        lock (Gate)
+        {
+            var entry = _internalClipboard;
+            if (entry != null && (entry.IsWritingSystemClipboard || entry.ClipboardSeq == currentSeq))
+            {
+                if (entry.Blocks.Any(b => b.Type == "image"))
+                    internalEntry = entry;
+            }
+        }
+
+        if (internalEntry != null)
+        {
+            return await Task.Run(() => CreateNoteFromInternalClipboard(fullParent, internalEntry));
+        }
+
+        var snapshot = await ReadSystemClipboardSnapshotAsync();
+        if (!string.IsNullOrEmpty(snapshot.Text))
+        {
+            return await Task.Run(() => CreateNoteFromPlainText(fullParent, snapshot.Text));
+        }
+
+        if (snapshot.Image != null)
+        {
+            return await Task.Run(() => CreateNoteFromBitmap(fullParent, snapshot.Image));
+        }
+
+        return Fail("empty");
+    }
+
+    private sealed record SystemClipboardSnapshot(string? Text, BitmapSource? Image);
+
+    private static Task<SystemClipboardSnapshot> ReadSystemClipboardSnapshotAsync()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null)
+            return Task.FromResult(new SystemClipboardSnapshot(null, null));
+
+        if (dispatcher.CheckAccess())
+            return Task.FromResult(ReadSystemClipboardSnapshotCore());
+
+        return dispatcher.InvokeAsync(ReadSystemClipboardSnapshotCore).Task;
+    }
+
+    private static SystemClipboardSnapshot ReadSystemClipboardSnapshotCore()
+    {
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                var text = Clipboard.GetText();
+                if (!string.IsNullOrEmpty(text))
+                    return new SystemClipboardSnapshot(text, null);
+            }
+
+            if (Clipboard.ContainsData("PNG") && Clipboard.GetData("PNG") is MemoryStream png)
+            {
+                var frame = BitmapFrame.Create(png, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                frame.Freeze();
+                return new SystemClipboardSnapshot(null, frame);
+            }
+
+            if (Clipboard.ContainsImage())
+            {
+                var bitmap = Clipboard.GetImage();
+                if (bitmap != null)
+                {
+                    if (bitmap.CanFreeze)
+                        bitmap.Freeze();
+                    return new SystemClipboardSnapshot(null, bitmap);
+                }
+            }
+
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList();
+                if (files != null)
+                {
+                    foreach (string? file in files)
+                    {
+                        if (!string.IsNullOrWhiteSpace(file) && File.Exists(file) && PathUtil.IsImage(file))
+                        {
+                            if (TryLoadBitmap(file, out var bitmap))
+                                return new SystemClipboardSnapshot(null, bitmap);
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore clipboard read failure.
+        }
+
+        return new SystemClipboardSnapshot(null, null);
+    }
+
+    private static (string CleanName, string FilePath) AllocateTimestampNotePath(string fullParent, DateTime now)
+    {
+        var baseName = now.ToString("yyyy-MM-dd HH-mm", CultureInfo.InvariantCulture);
+        var candidate = baseName;
+        var index = 2;
+        while (NoteExists(Path.GetFullPath(Path.Combine(fullParent, candidate + ".txt"))))
+        {
+            candidate = $"{baseName} {index}";
+            index++;
+        }
+
+        return (candidate, Path.GetFullPath(Path.Combine(fullParent, candidate + ".txt")));
+    }
+
+    private static readonly Regex MarkdownHeadingLineRegex = new(@"^(#{1,6})[ \t]+(.*)$", RegexOptions.Compiled);
+    private static readonly Regex MarkdownHeadingClosingHashesRegex = new(@"[ \t]+#+[ \t]*$", RegexOptions.Compiled);
+    private static readonly Regex FenceOpenRegex = new(@"^[\t ]*(`{3,}|~{3,})", RegexOptions.Compiled);
+
+    private static List<NoteBlock> ParseClipboardPlainTextToBlocks(string text)
+    {
+        var blocks = new List<NoteBlock>();
+        var textLines = new List<string>();
+        var normalized = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+
+        char fenceChar = '\0';
+        int fenceLen = 0;
+
+        void FlushText()
+        {
+            if (textLines.Count == 0)
+                return;
+            blocks.Add(new NoteBlock
+            {
+                Type = "text",
+                Text = string.Join("\n", textLines)
+            });
+            textLines.Clear();
+        }
+
+        foreach (var line in lines)
+        {
+            if (fenceChar != '\0')
+            {
+                textLines.Add(line);
+                var trimmed = line.TrimStart('\t', ' ');
+                if (trimmed.Length >= fenceLen && trimmed[0] == fenceChar)
+                {
+                    var count = 0;
+                    while (count < trimmed.Length && trimmed[count] == fenceChar)
+                        count++;
+                    if (count >= fenceLen && trimmed[count..].Trim().Length == 0)
+                    {
+                        fenceChar = '\0';
+                        fenceLen = 0;
+                    }
+                }
+                continue;
+            }
+
+            var fenceMatch = FenceOpenRegex.Match(line);
+            if (fenceMatch.Success)
+            {
+                var marker = fenceMatch.Groups[1].Value;
+                if (marker[0] != '`' || !line[(fenceMatch.Index + fenceMatch.Length)..].Contains('`'))
+                {
+                    fenceChar = marker[0];
+                    fenceLen = marker.Length;
+                    textLines.Add(line);
+                    continue;
+                }
+            }
+
+            var headingMatch = MarkdownHeadingLineRegex.Match(line);
+            if (headingMatch.Success)
+            {
+                FlushText();
+                var level = headingMatch.Groups[1].Value.Length;
+                var title = MarkdownHeadingClosingHashesRegex.Replace(headingMatch.Groups[2].Value, "");
+                blocks.Add(new NoteBlock
+                {
+                    Type = "heading",
+                    Level = level,
+                    Text = title
+                });
+                continue;
+            }
+
+            textLines.Add(line);
+        }
+
+        FlushText();
+        return blocks;
+    }
+
+    private static string CreateNoteFromPlainText(string fullParent, string text)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                var now = DateTime.Now;
+                var (cleanName, filePath) = AllocateTimestampNotePath(fullParent, now);
+                var body = Serialize(ParseClipboardPlainTextToBlocks(text));
+                var content = PrependFrontmatter(
+                    [$"create-time: {now.ToString(CreateTimeFormat, CultureInfo.InvariantCulture)}"],
+                    body);
+                File.WriteAllText(filePath, content, Utf8NoBom);
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    path = filePath,
+                    name = cleanName
+                }, Options);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
+    }
+
+    private static string CreateNoteFromBitmap(string fullParent, BitmapSource bitmap)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                var now = DateTime.Now;
+                var (cleanName, filePath) = AllocateTimestampNotePath(fullParent, now);
+                var assetsDir = GetNoteAssetDir(filePath);
+                Directory.CreateDirectory(assetsDir);
+
+                var imgFileName = $"img_{now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.png";
+                var imgFullPath = Path.Combine(assetsDir, imgFileName);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using (var stream = File.Create(imgFullPath))
+                    encoder.Save(stream);
+
+                var body = Serialize([new NoteBlock { Type = "image", File = imgFileName, Path = imgFullPath }]);
+                var content = PrependFrontmatter(
+                    [$"create-time: {now.ToString(CreateTimeFormat, CultureInfo.InvariantCulture)}"],
+                    body);
+                var innerPath = GetInnerNotePath(filePath);
+                File.WriteAllText(innerPath, content, Utf8NoBom);
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    path = filePath,
+                    name = cleanName
+                }, Options);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
+    }
+
+    private static string CreateNoteFromInternalClipboard(string fullParent, InternalClipboardEntry entry)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                var now = DateTime.Now;
+                var (cleanName, filePath) = AllocateTimestampNotePath(fullParent, now);
+                var blocks = new List<NoteBlock>(entry.Blocks.Count);
+                var hasImages = false;
+
+                foreach (var item in entry.Blocks)
+                {
+                    if (item.Type == "image")
+                    {
+                        var hasBytes = item.ImageBytes is { Length: > 0 };
+                        var hasFile = !string.IsNullOrEmpty(item.SourceImagePath) && File.Exists(item.SourceImagePath);
+                        if (!hasBytes && !hasFile)
+                            continue;
+
+                        var assetsDir = GetNoteAssetDir(filePath);
+                        Directory.CreateDirectory(assetsDir);
+                        var ext = !string.IsNullOrWhiteSpace(item.ImageExt)
+                            ? item.ImageExt
+                            : Path.GetExtension(item.SourceImagePath);
+                        if (string.IsNullOrWhiteSpace(ext))
+                            ext = ".png";
+                        var imgName = $"img_{now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}{ext}";
+                        var destPath = Path.Combine(assetsDir, imgName);
+
+                        if (hasBytes)
+                        {
+                            File.WriteAllBytes(destPath, item.ImageBytes!);
+                            if (!string.IsNullOrEmpty(item.AnnotJson))
+                            {
+                                try { File.WriteAllText(GetAnnotationPath(destPath), item.AnnotJson, Utf8NoBom); } catch { }
+                            }
+                        }
+                        else
+                        {
+                            File.Copy(item.SourceImagePath, destPath, overwrite: false);
+                            var srcAnnot = GetAnnotationPath(item.SourceImagePath);
+                            if (File.Exists(srcAnnot))
+                            {
+                                try { File.Copy(srcAnnot, GetAnnotationPath(destPath), overwrite: true); } catch { }
+                            }
+                        }
+
+                        hasImages = true;
+                        blocks.Add(new NoteBlock { Type = "image", File = imgName, Path = destPath });
+                    }
+                    else if (item.Type == "heading" || item.Type == "close")
+                    {
+                        blocks.Add(new NoteBlock { Type = item.Type, Level = item.Level, Text = item.Text ?? "" });
+                    }
+                    else if (item.Type == "math")
+                    {
+                        blocks.Add(new NoteBlock { Type = "text", Text = $"$$\n{item.Text}\n$$" });
+                    }
+                    else if (item.Type == "code")
+                    {
+                        var tabs = new string('\t', Math.Max(0, item.TabLevel));
+                        var codeLines = (item.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n')
+                            .Split('\n')
+                            .Select(l => tabs + l);
+                        blocks.Add(new NoteBlock
+                        {
+                            Type = "text",
+                            Text = $"{tabs}```{item.Lang}\n{string.Join("\n", codeLines)}\n{tabs}```"
+                        });
+                    }
+                    else if (item.Type == "table" && item.Rows is { Count: > 0 })
+                    {
+                        var tabs = new string('\t', Math.Max(0, item.TabLevel));
+                        var rowLines = item.Rows.Select(r => tabs + string.Join("\t", r.Select(c => (c ?? "").Replace('\t', ' ').Replace("\r\n", "<br>").Replace("\n", "<br>").Replace("\r", "<br>"))));
+                        blocks.Add(new NoteBlock
+                        {
+                            Type = "text",
+                            Text = $"{tabs}@table\n{string.Join("\n", rowLines)}\n{tabs}@end"
+                        });
+                    }
+                    else
+                    {
+                        blocks.Add(new NoteBlock { Type = "text", Text = item.Text ?? "" });
+                    }
+                }
+
+                if (blocks.Count == 0)
+                    return Fail("empty");
+
+                var body = Serialize(blocks);
+                var content = PrependFrontmatter(
+                    [$"create-time: {now.ToString(CreateTimeFormat, CultureInfo.InvariantCulture)}"],
+                    body);
+                var physical = hasImages ? GetInnerNotePath(filePath) : filePath;
+                var physicalParent = Path.GetDirectoryName(physical);
+                if (!string.IsNullOrEmpty(physicalParent))
+                    Directory.CreateDirectory(physicalParent);
+                File.WriteAllText(physical, content, Utf8NoBom);
+
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    path = filePath,
+                    name = cleanName
+                }, Options);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
     }
 
     public static string SaveImageData(string? rootDir, string? notePath, string? base64)

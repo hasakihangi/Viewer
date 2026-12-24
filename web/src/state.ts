@@ -52,6 +52,7 @@ export const ui = {
   npMenuPopout: byId<HTMLButtonElement>('npMenuPopout'),
   npMenuPin: byId<HTMLButtonElement>('npMenuPin'),
   npMenuNewNote: byId<HTMLButtonElement>('npMenuNewNote'),
+  npMenuCopyToNewNote: byId<HTMLButtonElement>('npMenuCopyToNewNote'),
   npMenuNewFolder: byId<HTMLButtonElement>('npMenuNewFolder'),
   npMenuNewAlbum: byId<HTMLButtonElement>('npMenuNewAlbum'),
   npMenuCopyPath: byId<HTMLButtonElement>('npMenuCopyPath'),
@@ -150,6 +151,7 @@ export const ui = {
   bottomBarToggle: byId<HTMLButtonElement>('bottomBarToggle'),
   bottomTime: byId('bottomTime'),
   modeBtn: byId<HTMLButtonElement>('modeBtn'),
+  stopBtn: byId<HTMLButtonElement>('stopBtn'),
   sentenceRepeatBtn: byId<HTMLButtonElement>('sentenceRepeatBtn'),
   bottomLyrics: byId('bottomLyrics'),
   bottomLyricsPlayBtn: byId<HTMLButtonElement>('bottomLyricsPlayBtn'),
@@ -246,6 +248,7 @@ export const state: AppState = {
   sentenceRepeatSpan: 1,
   sentenceRepeatPauseSec: 1.5,
   subtitleReadingClarity: 30,
+  videoSubtitleBelow: false,
   sidebarSide: 'left',
   sidebarHidden: false,
   defaultImageScale: 1,
@@ -481,6 +484,7 @@ export function payload(): Record<string, unknown> {
     sentenceRepeatSpan: state.sentenceRepeatSpan,
     sentenceRepeatPauseSec: state.sentenceRepeatPauseSec,
     subtitleReadingClarity: state.subtitleReadingClarity,
+    videoSubtitleBelow: state.videoSubtitleBelow,
     debugMode: state.debugMode,
     sidebarSide: state.sidebarSide,
     sidebarHidden: state.sidebarHidden,
@@ -591,6 +595,7 @@ export function applySettings(settings: Record<string, unknown>): void {
     ? Math.round(settings.subtitleReadingClarity)
     : 30;
   state.subtitleReadingClarity = [30, 50, 75, 100].includes(rawClarity) ? rawClarity : 30;
+  state.videoSubtitleBelow = settings.videoSubtitleBelow === true;
   state.sidebarSide = isNotepadWindow
     ? (initialWindowSidebarSide === 'right' ? 'right' : (settings.sidebarSide === 'right' ? 'right' : 'left'))
     : (settings.sidebarSide === 'right' ? 'right' : 'left');

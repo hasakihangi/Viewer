@@ -22,6 +22,8 @@ export type KeybindingAction =
   | 'lightboxZoomOut'
   | 'lightboxZoomReset'
   | 'playPause'
+  | 'seekBackward'
+  | 'seekForward'
   | 'repeatPrev'
   | 'repeatNext'
   | 'notepadSave'
@@ -111,6 +113,8 @@ export const SHORTCUT_REGISTRY: readonly ShortcutSpec[] = [
 
   // Media & Subtitles
   { id: 'playPause', scope: 'media', labelKey: 'kb.act.playPause', defaultKeys: ['Space'] },
+  { id: 'seekBackward', scope: 'media', labelKey: 'kb.act.seekBackward', defaultKeys: ['ArrowLeft'] },
+  { id: 'seekForward', scope: 'media', labelKey: 'kb.act.seekForward', defaultKeys: ['ArrowRight'] },
   { id: 'repeatPrev', scope: 'media', labelKey: 'kb.act.repeatPrev', defaultKeys: ['ArrowLeft'] },
   { id: 'repeatNext', scope: 'media', labelKey: 'kb.act.repeatNext', defaultKeys: ['ArrowRight'] },
 

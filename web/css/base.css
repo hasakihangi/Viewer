@@ -780,7 +780,14 @@ button:disabled { cursor: default; }
 
 .track-row:hover { background: var(--hover); }
 
+.track-row.selected { background: var(--active); }
+
 .track-row.current { background: var(--select); }
+
+.track-row.current.selected {
+  background: var(--select);
+  box-shadow: inset 0 0 0 1px rgba(226, 61, 61, 0.35);
+}
 
 .track-row.current .title,
 .track-row.current .idx { color: var(--accent); }

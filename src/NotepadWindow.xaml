@@ -180,7 +180,7 @@
                                   HorizontalScrollBarVisibility="Hidden"
                                   VerticalScrollBarVisibility="Disabled"
                                   Focusable="False"
-                                  Margin="6,0,6,0"
+                                  Margin="6,0,72,0"
                                   VerticalAlignment="Stretch">
                         <StackPanel x:Name="NoteTabsPanel"
                                     Orientation="Horizontal"

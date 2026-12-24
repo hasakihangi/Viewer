@@ -648,6 +648,75 @@ export function createNotepadController({
     }
   }
 
+  function findMatchingCloseBlock(heading: NotepadBlockElement): NotepadBlockElement | null {
+    if (heading.dataset.type !== 'heading') return null;
+    const level = Number(heading.dataset.level) || 1;
+    let cur = heading.nextElementSibling as NotepadBlockElement | null;
+    while (cur) {
+      const type = cur.dataset.type;
+      const curLevel = Number(cur.dataset.level) || 1;
+      if (type === 'heading' && curLevel <= level) return null;
+      if (type === 'close') {
+        if (curLevel === level) return cur;
+        if (curLevel < level) return null;
+      }
+      cur = cur.nextElementSibling as NotepadBlockElement | null;
+    }
+    return null;
+  }
+
+  function updateCollapsibleSections(): void {
+    const children = Array.from(editor.children) as NotepadBlockElement[];
+    for (const el of children) {
+      el.classList.remove('has-close', 'np-folded-hidden');
+    }
+
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
+      if (el.dataset.type !== 'heading') continue;
+      const closeEl = findMatchingCloseBlock(el);
+      if (closeEl) {
+        el.classList.add('has-close');
+        if (el.dataset.collapsed === 'true') {
+          let cur = el.nextElementSibling as NotepadBlockElement | null;
+          while (cur) {
+            cur.classList.add('np-folded-hidden');
+            if (cur === closeEl) break;
+            cur = cur.nextElementSibling as NotepadBlockElement | null;
+          }
+        }
+      } else if (el.dataset.collapsed) {
+        delete el.dataset.collapsed;
+      }
+    }
+  }
+
+  function toggleHeadingCollapse(heading: NotepadBlockElement): void {
+    if (!heading.classList.contains('has-close')) return;
+    const nextCollapsed = heading.dataset.collapsed !== 'true';
+    if (nextCollapsed) heading.dataset.collapsed = 'true';
+    else delete heading.dataset.collapsed;
+    updateCollapsibleSections();
+    if (selectedImage && selectedImage.classList.contains('np-folded-hidden')) clearImageSelection();
+    if (selectedClose && selectedClose.classList.contains('np-folded-hidden')) clearCloseSelection();
+  }
+
+  function nextVisibleSibling(el: Element | null): NotepadBlockElement | null {
+    let cur = el?.nextElementSibling as NotepadBlockElement | null;
+    while (cur && cur.classList.contains('np-folded-hidden')) {
+      cur = cur.nextElementSibling as NotepadBlockElement | null;
+    }
+    return cur;
+  }
+
+  function prevVisibleSibling(el: Element | null): NotepadBlockElement | null {
+    let cur = el?.previousElementSibling as NotepadBlockElement | null;
+    while (cur && cur.classList.contains('np-folded-hidden')) {
+      cur = cur.previousElementSibling as NotepadBlockElement | null;
+    }
+    return cur;
+  }
+
   function ensureStructure(): void {
     const children = Array.from(editor.childNodes);
     for (const child of children) {
@@ -669,6 +738,7 @@ export function createNotepadController({
       }
     }
     updateIndentGuides();
+    updateCollapsibleSections();
     updateEmptyState();
   }
 
@@ -1430,6 +1500,10 @@ export function createNotepadController({
         scheduleSave();
         return;
       }
+      if (block.dataset.collapsed === 'true') {
+        delete block.dataset.collapsed;
+        updateCollapsibleSections();
+      }
       if (!range.collapsed) range.deleteContents();
       const after = document.createRange();
       after.selectNodeContents(block);
@@ -1449,8 +1523,10 @@ export function createNotepadController({
     }
 
     if (block.dataset.type === 'text') {
+      const range = sel.getRangeAt(0);
+      const atStart = range.collapsed && isCaretAtStartOf(block);
       const fullText = extractBlockText(block);
-      const closeMatch = fullText.trim().match(/^(<{1,6})$/);
+      const closeMatch = !atStart ? fullText.trim().match(/^(<{1,6})$/) : null;
       if (closeMatch) {
         const closeBlock = createCloseBlock(closeMatch[1].length);
         const next = createTextBlock('');
@@ -1463,7 +1539,7 @@ export function createNotepadController({
         return;
       }
 
-      if (fullText.trim() === '$$') {
+      if (!atStart && fullText.trim() === '$$') {
         const mathBlock = createMathBlock('');
         block.replaceWith(mathBlock);
         ensureStructure();
@@ -1472,7 +1548,7 @@ export function createNotepadController({
         return;
       }
 
-      const codeFenceMatch = fullText.match(CODE_OPEN_REGEX);
+      const codeFenceMatch = !atStart ? fullText.match(CODE_OPEN_REGEX) : null;
       if (codeFenceMatch) {
         const fenceTabs = codeFenceMatch[1].length;
         const fenceLang = codeFenceMatch[2] || '';
@@ -1524,7 +1600,7 @@ export function createNotepadController({
         return;
       }
 
-      const tableOpenMatch = fullText.match(TABLE_OPEN_REGEX);
+      const tableOpenMatch = !atStart ? fullText.match(TABLE_OPEN_REGEX) : null;
       if (tableOpenMatch) {
         const tableTabs = tableOpenMatch[1].length;
         const tableBlock = createTableBlock([['', ''], ['', '']], { tabLevel: tableTabs });
@@ -1535,7 +1611,7 @@ export function createNotepadController({
         return;
       }
 
-      if (TABLE_CLOSE_REGEX.test(fullText)) {
+      if (!atStart && TABLE_CLOSE_REGEX.test(fullText)) {
         let probe = block.previousElementSibling as NotepadBlockElement | null;
         const between: string[] = [];
         let opener: NotepadBlockElement | null = null;
@@ -1571,7 +1647,6 @@ export function createNotepadController({
         }
       }
 
-      const range = sel.getRangeAt(0);
       if (!range.collapsed) range.deleteContents();
       const after = document.createRange();
       after.selectNodeContents(block);
@@ -1637,6 +1712,148 @@ export function createNotepadController({
       const evInputType = event instanceof InputEvent ? event.inputType : '';
       const { inputType, wasRange } = history.consumePendingInput(evInputType);
       handleEditorInput(inputType, wasRange);
+    });
+
+    const isHeadingFoldHit = (heading: NotepadBlockElement, clientX: number, clientY: number): boolean => {
+      if (!heading.classList.contains('has-close')) return false;
+      const rect = heading.getBoundingClientRect();
+      if (clientX < rect.left + 2) return true;
+      if (clientY >= rect.bottom - 18 && clientX <= rect.left + 96) return true;
+      return false;
+    };
+
+    editor.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      const heading = targetEl?.closest<NotepadBlockElement>('.np-heading.has-close');
+      if (heading && isHeadingFoldHit(heading, event.clientX, event.clientY)) {
+        event.preventDefault();
+        toggleHeadingCollapse(heading);
+      }
+    });
+
+    let dragMode: 'none' | 'from-image' | 'from-top' | 'native' = 'none';
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragStartImg: NotepadBlockElement | null = null;
+    let dragAnchorNode: Node | null = null;
+    let dragAnchorOffset = 0;
+
+    editor.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (targetEl?.closest('.np-code-input, .np-math-input, .np-table-cell')) {
+        dragMode = 'none';
+        return;
+      }
+      dragStartX = event.clientX;
+      dragStartY = event.clientY;
+      dragStartImg = null;
+      dragAnchorNode = null;
+      dragAnchorOffset = 0;
+
+      const figure = targetEl?.closest<NotepadBlockElement>('.np-image');
+      if (figure && editor.contains(figure)) {
+        dragMode = 'from-image';
+        dragStartImg = figure;
+        return;
+      }
+
+      const firstEl = editor.firstElementChild as NotepadBlockElement | null;
+      if (firstEl && firstEl.dataset.type === 'image') {
+        const imgRect = firstEl.getBoundingClientRect();
+        if (event.target === editor && event.clientY < imgRect.bottom) {
+          dragMode = 'from-top';
+          return;
+        }
+        dragMode = 'native';
+        return;
+      }
+
+      dragMode = 'none';
+    });
+
+    window.addEventListener('mousemove', (event) => {
+      if (dragMode === 'none') return;
+      if ((event.buttons & 1) === 0) {
+        dragMode = 'none';
+        dragStartImg = null;
+        dragAnchorNode = null;
+        return;
+      }
+
+      const dx = Math.abs(event.clientX - dragStartX);
+      const dy = Math.abs(event.clientY - dragStartY);
+      const sel = window.getSelection();
+      if (!sel) return;
+
+      const caretRange = typeof document.caretRangeFromPoint === 'function'
+        ? document.caretRangeFromPoint(event.clientX, event.clientY)
+        : null;
+
+      if (dragMode === 'from-image' && dragStartImg && dragStartImg.parentNode === editor) {
+        if (dx < 6 && dy < 6) return;
+        const idx = Array.from(editor.children).indexOf(dragStartImg);
+        if (idx < 0) return;
+        const imgRect = dragStartImg.getBoundingClientRect();
+        if (event.clientY > imgRect.bottom) {
+          if (caretRange && editor.contains(caretRange.startContainer)) {
+            sel.setBaseAndExtent(editor, idx, caretRange.startContainer, caretRange.startOffset);
+          } else {
+            sel.setBaseAndExtent(editor, idx, editor, Math.min(editor.childNodes.length, idx + 1));
+          }
+          updateVisualSelectionHighlights();
+        } else if (event.clientY < imgRect.top) {
+          if (caretRange && editor.contains(caretRange.startContainer)) {
+            sel.setBaseAndExtent(editor, idx + 1, caretRange.startContainer, caretRange.startOffset);
+          } else {
+            sel.setBaseAndExtent(editor, idx + 1, editor, 0);
+          }
+          updateVisualSelectionHighlights();
+        } else if (dx > 12 || dy > 12) {
+          sel.setBaseAndExtent(editor, idx, editor, idx + 1);
+          updateVisualSelectionHighlights();
+        }
+        return;
+      }
+
+      if (dragMode === 'from-top') {
+        if (dx < 4 && dy < 4) return;
+        if (caretRange && editor.contains(caretRange.startContainer) && caretRange.startContainer !== editor) {
+          sel.setBaseAndExtent(editor, 0, caretRange.startContainer, caretRange.startOffset);
+          updateVisualSelectionHighlights();
+        } else {
+          const firstEl = editor.firstElementChild as NotepadBlockElement | null;
+          if (firstEl && firstEl.dataset.type === 'image') {
+            const imgRect = firstEl.getBoundingClientRect();
+            if (event.clientY > imgRect.top + 8 || event.clientX > imgRect.left + 16) {
+              sel.setBaseAndExtent(editor, 0, editor, 1);
+              updateVisualSelectionHighlights();
+            }
+          }
+        }
+        return;
+      }
+
+      if (dragMode === 'native') {
+        const firstEl = editor.firstElementChild as NotepadBlockElement | null;
+        if (!firstEl || firstEl.dataset.type !== 'image') return;
+        if (!dragAnchorNode && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+          dragAnchorNode = sel.anchorNode;
+          dragAnchorOffset = sel.anchorOffset;
+        }
+        const imgRect = firstEl.getBoundingClientRect();
+        if (dragAnchorNode && editor.contains(dragAnchorNode) && event.clientY < imgRect.bottom - 8) {
+          sel.setBaseAndExtent(dragAnchorNode, dragAnchorOffset, editor, 0);
+          updateVisualSelectionHighlights();
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      dragMode = 'none';
+      dragStartImg = null;
+      dragAnchorNode = null;
     });
 
     editor.addEventListener('click', (event) => {
@@ -1774,13 +1991,13 @@ export function createNotepadController({
         }
         if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
           event.preventDefault();
-          const next = selectedAtomic.nextElementSibling;
+          const next = nextVisibleSibling(selectedAtomic);
           if (next) focusBlock(next, false);
           return;
         }
         if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
           event.preventDefault();
-          const prev = selectedAtomic.previousElementSibling;
+          const prev = prevVisibleSibling(selectedAtomic);
           if (prev) focusBlock(prev, true);
           return;
         }
@@ -1831,32 +2048,36 @@ export function createNotepadController({
 
       if (noMod && collapsed) {
         if (event.key === 'ArrowRight' && isCaretAtEndOf(block)) {
-          const next = block.nextElementSibling as NotepadBlockElement | null;
-          if (isSelectableAtomic(next) || next?.dataset.type === 'code') {
+          const rawNext = block.nextElementSibling as NotepadBlockElement | null;
+          const next = nextVisibleSibling(block);
+          if (next && (next !== rawNext || isSelectableAtomic(next) || next.dataset.type === 'code')) {
             event.preventDefault();
             focusBlock(next, false);
             return;
           }
         }
         if (event.key === 'ArrowLeft' && isCaretAtStartOf(block)) {
-          const prev = block.previousElementSibling as NotepadBlockElement | null;
-          if (isSelectableAtomic(prev) || prev?.dataset.type === 'code') {
+          const rawPrev = block.previousElementSibling as NotepadBlockElement | null;
+          const prev = prevVisibleSibling(block);
+          if (prev && (prev !== rawPrev || isSelectableAtomic(prev) || prev.dataset.type === 'code')) {
             event.preventDefault();
             focusBlock(prev, true);
             return;
           }
         }
         if (event.key === 'ArrowDown' && isCaretOnEdgeVisualLine(block, 'last')) {
-          const next = block.nextElementSibling as NotepadBlockElement | null;
-          if (isSelectableAtomic(next) || next?.dataset.type === 'code') {
+          const rawNext = block.nextElementSibling as NotepadBlockElement | null;
+          const next = nextVisibleSibling(block);
+          if (next && (next !== rawNext || isSelectableAtomic(next) || next.dataset.type === 'code')) {
             event.preventDefault();
             focusBlock(next, false);
             return;
           }
         }
         if (event.key === 'ArrowUp' && isCaretOnEdgeVisualLine(block, 'first')) {
-          const prev = block.previousElementSibling as NotepadBlockElement | null;
-          if (isSelectableAtomic(prev) || prev?.dataset.type === 'code') {
+          const rawPrev = block.previousElementSibling as NotepadBlockElement | null;
+          const prev = prevVisibleSibling(block);
+          if (prev && (prev !== rawPrev || isSelectableAtomic(prev) || prev.dataset.type === 'code')) {
             event.preventDefault();
             focusBlock(prev, true);
             return;

@@ -29,12 +29,15 @@ public partial class MainWindow : Window
     private string _sidebarSide = "left";
 
     private bool _sidebarHidden;
+    private bool _isExiting;
+    private readonly TrayIcon _trayIcon;
     private readonly NoteTabBarController _tabBar;
 
     public MainWindow()
     {
         InitializeComponent();
         _tabBar = new NoteTabBarController(this, Browser, TitleBarBorder, NoteTabsScroll, NoteTabsPanel, closeWhenEmpty: false);
+        _trayIcon = new TrayIcon(this, RestoreFromTray, ExitApplication);
         SettingsStore.RestoreWindow(this);
         _sidebarSide = SettingsStore.ReadSidebarSide();
         _sidebarHidden = SettingsStore.ReadSidebarHidden();
@@ -47,9 +50,22 @@ public partial class MainWindow : Window
         AppIcon.Changed += OnAppIconChanged;
         Localizer.Changed += OnLanguageChanged;
         ThemeStore.ThemeChanged += OnThemeChanged;
+        if (Application.Current != null)
+            Application.Current.SessionEnding += OnSessionEnding;
         Loaded += async (_, _) => await StartAsync();
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            if (!_isExiting)
+            {
+                e.Cancel = true;
+                SettingsStore.SaveWindow(this);
+                Hide();
+                return;
+            }
+
+            if (Application.Current != null)
+                Application.Current.SessionEnding -= OnSessionEnding;
+            _trayIcon.Dispose();
             AppIcon.Changed -= OnAppIconChanged;
             Localizer.Changed -= OnLanguageChanged;
             ThemeStore.ThemeChanged -= OnThemeChanged;
@@ -60,6 +76,29 @@ public partial class MainWindow : Window
             SpeechService.Dispose();
             DictionaryService.Dispose();
         };
+    }
+
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        _isExiting = true;
+    }
+
+    private void RestoreFromTray()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void ExitApplication()
+    {
+        _isExiting = true;
+        Close();
     }
 
     private void UpdateSidebarButtonState()
@@ -207,7 +246,11 @@ public partial class MainWindow : Window
 
     private void OnAppIconChanged()
     {
-        Dispatcher.InvokeAsync(ApplyAppIcon);
+        Dispatcher.InvokeAsync(() =>
+        {
+            ApplyAppIcon();
+            _trayIcon.UpdateIcon();
+        });
     }
 
     private void OnLanguageChanged()

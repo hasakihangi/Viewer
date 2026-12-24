@@ -99,6 +99,7 @@ media.subReadTitle,字幕阅读模式,Subtitle reading mode,字幕閲覧モー�
 media.notPlaying,未在播放,Not Playing,再生停止中
 media.play,播放,Play,再生
 media.pause,暂停,Pause,一時停止
+media.stop,停止播放,Stop,停止
 media.prevTrack,上一首,Previous track,前の曲
 media.nextTrack,下一首,Next track,次の曲
 media.prevVideo,上一个,Previous video,前の動画
@@ -165,6 +166,8 @@ lyrics.speechSystemHint,可在 Windows「设置 → 时间和语言 → 语言�
 lyrics.videoClarityMenu,视频清晰度,Video Clarity,映像の鮮明度
 lyrics.addNote,添加笔记,Add Note,ノートを追加
 lyrics.openNote,打开笔记,Open Note,ノートを開く
+lyrics.openVideoPlaylist,打开所属播放列表,Open Video Playlist,再生リストを開く
+lyrics.videoSubBelow,画面下方独立字幕区,Subtitles Below Video,映像の下に字幕を表示
 lyrics.speakTitle,朗读发音,Pronounce,発音を読み上げ
 lyrics.noVoice,没有可用的日语语音,No Japanese voice available,利用可能な日本語音声がありません
 lyrics.speechMissingWarning,未检测到可用的系统日语语音，请在 Windows「设置 → 时间和语言 → 语言和区域 → 日语」安装语音。,No Japanese system voice detected. Please install one in Windows Settings → Time & language → Language & region → Japanese.,日本語のシステム音声が見つかりません。Windows の「設定 → 時刻と言語 → 言語と地域 → 日本語」から音声をインストールしてください。
@@ -232,6 +235,8 @@ notepad.codePlaceholder,输入代码…,Enter code…,コードを入力…
 sidebar.newAlbum,新建相册,New Album,新規アルバム
 notepad.copiedInternal,已复制内容与 {n} 张图片（仅内部粘贴）,Copied text and {n} images (internal paste only),テキストと {n} 枚の画像をコピーしました（アプリ内貼り付け用）
 notepad.menuCopyToClipboard,复制到剪贴板,Copy to Clipboard,クリップボードにコピー
+notepad.menuCopyToNewNote,从剪贴板新建笔记,Copy To New Note,クリップボードから新規ノート
+notepad.clipboardEmpty,剪贴板为空,Clipboard is empty,クリップボードが空です
 titlebar.moveToNewWindow,移动到新建窗口,Move to New Window,新しいウィンドウに移動
 titlebar.moveSelectedToNewWindow,移动到新建窗口 ({n}),Move {n} Tabs to New Window,選択した {n} 件を新しいウィンドウに移動
 notepad.newAlbumTitle,新建相册,New Album,新規アルバム
@@ -342,6 +347,8 @@ kb.act.lightboxZoomIn,放大图片,Zoom In,拡大
 kb.act.lightboxZoomOut,缩小图片,Zoom Out,縮小
 kb.act.lightboxZoomReset,重置图片倍率,Reset Zoom,倍率をリセット
 kb.act.playPause,播放 / 暂停,Play / Pause,再生 / 一時停止
+kb.act.seekBackward,快退 5 秒,Seek Backward 5s,5秒戻す
+kb.act.seekForward,快进 5 秒,Seek Forward 5s,5秒進む
 kb.act.repeatPrev,跟读上一句,Previous Repeat Sentence,前の文へ（リピート）
 kb.act.repeatNext,跟读下一句,Next Repeat Sentence,次の文へ（リピート）
 kb.act.notepadSave,立即保存笔记,Save Note,ノートを保存
@@ -373,3 +380,5 @@ notepad.tableDeleteCol,删除当前列,Delete Column,この列を削除
 notepad.tableDelete,删除表格,Delete Table,テーブルを削除
 notepad.tableAddRow,添加一行,Add Row,行を追加
 notepad.tableAddCol,添加一列,Add Column,列を追加
+tray.show,显示主窗口,Show Viwer,Viwer を表示
+tray.exit,退出,Exit,終了

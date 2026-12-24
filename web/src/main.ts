@@ -22,7 +22,7 @@ import {
 import {
   resetSongsBrowse, resetVideosBrowse, renderSongs, renderVideos,
   renderTransport, renderStage, placeScreen, exitSubtitleReading, positionCueLine,
-  updateTimeLabel, updateCue, togglePlay, playStandaloneMedia, rememberAudio, rememberVideo, restoreLastMedia,
+  updateTimeLabel, updateCue, togglePlay, seekBy, playStandaloneMedia, rememberAudio, rememberVideo, restoreLastMedia,
   openPlaylist, openVideoPlaylist,
   importFolders, importVideoFolders, importImageFolders, importAutoFolders, hideMediaMenu, hideSubMenu, hideNowMenu, bindMediaEvents
 } from './media.js';
@@ -361,6 +361,18 @@ function bindGlobalEvents(): void {
       if (matchesKeybinding(event, 'repeatNext')) {
         event.preventDefault();
         stepSentenceRepeat(1);
+        return;
+      }
+    }
+    if (state.view === 'lyrics' && currentTrack()) {
+      if (matchesKeybinding(event, 'seekBackward')) {
+        event.preventDefault();
+        seekBy(-5);
+        return;
+      }
+      if (matchesKeybinding(event, 'seekForward')) {
+        event.preventDefault();
+        seekBy(5);
         return;
       }
     }

@@ -976,35 +976,42 @@ export function updateBottomLyrics(force = false): void {
       }
     }
   } else {
-    const parsed = state.lyricsParsed as unknown as LyricsModel | null;
-    if (parsed?.mode === 'timed' && Array.isArray(parsed.lines) && parsed.lines.length > 0) {
-      const time = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-      let index = -1;
-      for (let i = 0; i < parsed.lines.length; i += 1) {
-        if (parsed.lines[i].time <= time + 0.02) index = i;
-        else break;
-      }
-      const line = index >= 0 ? parsed.lines[index] : null;
-      if (line && line.text) {
-        mainText = line.text;
-        if (line.translation) {
-          subText = line.translation.replace(/\r?\n/g, ' ');
+    if (state.view === 'lyrics') {
+      mainText = track.title || '';
+      const metaParts = [track.artist, track.album].filter((s) => !!s && s.trim().length > 0);
+      subText = metaParts.join(' · ');
+      muted = false;
+    } else {
+      const parsed = state.lyricsParsed as unknown as LyricsModel | null;
+      if (parsed?.mode === 'timed' && Array.isArray(parsed.lines) && parsed.lines.length > 0) {
+        const time = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+        let index = -1;
+        for (let i = 0; i < parsed.lines.length; i += 1) {
+          if (parsed.lines[i].time <= time + 0.02) index = i;
+          else break;
         }
+        const line = index >= 0 ? parsed.lines[index] : null;
+        if (line && line.text) {
+          mainText = line.text;
+          if (line.translation) {
+            subText = line.translation.replace(/\r?\n/g, ' ');
+          }
+        } else {
+          mainText = track.title || '';
+          subText = track.artist || '';
+          muted = true;
+        }
+      } else if (parsed?.mode === 'plain' && parsed.text) {
+        mainText = track.title || '';
+        subText = parsed.text.split(/\r?\n/).find((l) => l.trim()) || '';
+      } else if (parsed?.mode === 'loading') {
+        mainText = track.title || '';
+        muted = true;
       } else {
         mainText = track.title || '';
-        subText = track.artist || '';
+        subText = t('lyrics.noLyrics');
         muted = true;
       }
-    } else if (parsed?.mode === 'plain' && parsed.text) {
-      mainText = track.title || '';
-      subText = parsed.text.split(/\r?\n/).find((l) => l.trim()) || '';
-    } else if (parsed?.mode === 'loading') {
-      mainText = track.title || '';
-      muted = true;
-    } else {
-      mainText = track.title || '';
-      subText = t('lyrics.noLyrics');
-      muted = true;
     }
   }
 
@@ -1064,13 +1071,13 @@ export function bindLyricsEvents(): void {
     updateActiveLyric('click');
   });
 
-  ui.lyricsScroll.addEventListener('click', (event: MouseEvent) => {
+  ui.viewLyrics.addEventListener('click', (event: MouseEvent) => {
     if (state.view !== 'lyrics' || state.queue.kind !== 'video' || !state.subtitleReading || !currentTrack()) return;
     if (consumeWordCardDismissedOnDown()) {
       return;
     }
     const target = event.target;
-    if (target instanceof Element && target.closest('.lyric-word, [data-jump], button, a, input, textarea, [contenteditable="true"]')) {
+    if (target instanceof Element && target.closest('.lyric-word, [data-jump], #lyricsNotePane, #lyricsNoteToggle, #repeatFloat, #stageCollapseBtn, .word-card, button, a, input, textarea, [contenteditable="true"]')) {
       return;
     }
     const sel = window.getSelection();

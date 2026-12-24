@@ -24,6 +24,8 @@
   },
   "media": {
     "playPause": "Space",
+    "seekBackward": "ArrowLeft",
+    "seekForward": "ArrowRight",
     "repeatPrev": "ArrowLeft",
     "repeatNext": "ArrowRight"
   },

@@ -44,6 +44,45 @@ internal static class AppIcon
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadIcon(IntPtr hInstance, IntPtr lpIconName);
+
+    public static IntPtr CreateTrayHIcon()
+    {
+        if (HasCustom)
+        {
+            try
+            {
+                var pngBytes = File.ReadAllBytes(AppPaths.AppIconFile);
+                var hIcon = CreateIconFromResourceEx(pngBytes, (uint)pngBytes.Length, true, 0x00030000, 32, 32, 0);
+                if (hIcon != IntPtr.Zero)
+                    return hIcon;
+            }
+            catch
+            {
+                // Fall back to executable icon.
+            }
+        }
+
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                ushort idx = 0;
+                var hIcon = ExtractAssociatedIcon(IntPtr.Zero, exe, ref idx);
+                if (hIcon != IntPtr.Zero)
+                    return hIcon;
+            }
+        }
+        catch
+        {
+            // Fall back to default application icon.
+        }
+
+        return LoadIcon(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION
+    }
+
     public static event Action? Changed;
 
     public static bool HasCustom => File.Exists(AppPaths.AppIconFile);

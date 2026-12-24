@@ -89,6 +89,7 @@ export interface AppState {
   sentenceRepeatSpan: number;
   sentenceRepeatPauseSec: number;
   subtitleReadingClarity: number;
+  videoSubtitleBelow: boolean;
   sidebarSide: SidebarSide;
   sidebarHidden: boolean;
   defaultImageScale: number;

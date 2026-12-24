@@ -375,6 +375,8 @@ public sealed class FileBridge
 
     public Task<string> notepadCreateNote(string rootDir, string parentDir, string name) => Task.Run(() => NotepadStore.CreateNote(rootDir, parentDir, name));
 
+    public Task<string> notepadCreateNoteFromClipboard(string rootDir, string parentDir) => NotepadStore.CreateNoteFromClipboardAsync(rootDir, parentDir);
+
     public Task<string> notepadImageNoteInfo(string rootDir, string imagePath) => Task.Run(() => NotepadStore.GetImageNoteInfo(rootDir, imagePath));
 
     public Task<string> notepadEnsureImageNote(string rootDir, string imagePath) => Task.Run(() => NotepadStore.EnsureImageNote(rootDir, imagePath, plainText: false));

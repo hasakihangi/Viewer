@@ -227,14 +227,32 @@ export function scheduleLyricLookup(): void {
 
 function renderDictMenu(): void {
   const parts: string[] = [];
+  const isVideo = state.queue.kind === 'video';
+  const isVideoNormal = isVideo && !state.subtitleReading;
+  const videoFolder = isVideo ? (state.queue.folderPath || state.videoFolder || '') : '';
+
   if (currentTrack()) {
     const label = ctx.hasLyricsNote() ? t('lyrics.openNote') : t('lyrics.addNote');
     parts.push('<button type="button" data-lyrics-note="1">' + esc(label) + '</button>');
-    parts.push('<div class="menu-sep"></div>');
   }
-  parts.push('<button type="button" data-dict-manage="1">' + esc(t('lyrics.dictManageMenu')) + '</button>');
+  if (isVideo && videoFolder) {
+    parts.push('<button type="button" data-open-video-playlist="1">' + esc(t('lyrics.openVideoPlaylist')) + '</button>');
+  }
+  if (isVideoNormal) {
+    if (parts.length > 0) parts.push('<div class="menu-sep"></div>');
+    const below = !!state.videoSubtitleBelow;
+    parts.push(
+      '<button type="button" class="menu-check-item" data-video-sub-below="1" role="menuitemcheckbox" aria-checked="' + (below ? 'true' : 'false') + '">'
+      + '<span class="menu-check">' + (below ? '✓' : '') + '</span>'
+      + '<span class="menu-check-text">' + esc(t('lyrics.videoSubBelow')) + '</span>'
+      + '</button>'
+    );
+  } else {
+    if (parts.length > 0) parts.push('<div class="menu-sep"></div>');
+    parts.push('<button type="button" data-dict-manage="1">' + esc(t('lyrics.dictManageMenu')) + '</button>');
+  }
 
-  if (state.queue.kind === 'video' && state.subtitleReading) {
+  if (isVideo && state.subtitleReading) {
     const clarityPresets = [30, 50, 75, 100];
     const currentClarity = clarityPresets.includes(state.subtitleReadingClarity) ? state.subtitleReadingClarity : 30;
     const clarityButtons = clarityPresets.map((pct) => {
@@ -682,6 +700,22 @@ export function bindWordCardAndDictMenu(): void {
       hideDictMenu();
       const track = currentTrack();
       if (track) ctx.openOrCreateLyricsNote(track);
+      return;
+    }
+    const openPlaylistBtn = target?.closest<HTMLElement>('[data-open-video-playlist]');
+    if (openPlaylistBtn) {
+      hideDictMenu();
+      const folder = state.queue.folderPath || state.videoFolder || '';
+      if (folder) void hooks.openListTab?.('video', folder);
+      return;
+    }
+    const subBelowBtn = target?.closest<HTMLElement>('[data-video-sub-below]');
+    if (subBelowBtn) {
+      state.videoSubtitleBelow = !state.videoSubtitleBelow;
+      ui.viewLyrics.classList.toggle('sub-below', state.view === 'lyrics' && state.queue.kind === 'video' && !state.subtitleReading && state.videoSubtitleBelow);
+      hooks.positionCueLine?.();
+      saveNow();
+      hideDictMenu();
       return;
     }
     const manageBtn = target?.closest<HTMLElement>('[data-dict-manage]');

@@ -1237,6 +1237,7 @@ export function placeScreen(): void {
   ui.videoStage.hidden = !open;
   ui.viewLyrics.classList.toggle('showing-video', open);
   ui.viewLyrics.classList.toggle('subtitle-reading', reading);
+  ui.viewLyrics.classList.toggle('sub-below', open && !reading && !!state.videoSubtitleBelow);
   if (open) {
     if (screen.parentElement !== ui.videoFrame) ui.videoFrame.appendChild(screen);
     screen.classList.remove('parked');
@@ -1245,6 +1246,7 @@ export function placeScreen(): void {
     screen.classList.add('parked');
   }
   updateVideoReadingLayout();
+  positionCueLine();
 }
 
 export function renderStage(): void {
@@ -1455,6 +1457,9 @@ export function renderTransport(): void {
     ui.modeBtn.title = label;
     ui.modeBtn.setAttribute('aria-label', label);
   }
+  if (ui.stopBtn) {
+    ui.stopBtn.hidden = !(state.view === 'lyrics' && !!track);
+  }
   const pressed = state.view === 'lyrics' ? 'true' : 'false';
   if (ui.bottomLyricsCoverBtn) {
     ui.bottomLyricsCoverBtn.classList.toggle('live', !!track);
@@ -1484,6 +1489,21 @@ export function seekAt(clientX: number): void {
   const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   media.currentTime = ratio * duration;
   setProgress(ratio);
+  updateTimeLabel(true);
+  updateActiveLyric('seek');
+  syncSentenceRepeatOnSeek();
+  updateCue();
+  if (state.queue.kind === 'video') rememberVideo();
+  else rememberAudio();
+}
+
+export function seekBy(deltaSeconds: number): void {
+  const media = activeMedia();
+  const duration = media.duration;
+  if (!currentTrack() || !Number.isFinite(duration) || duration <= 0) return;
+  const next = Math.min(duration, Math.max(0, (media.currentTime || 0) + deltaSeconds));
+  media.currentTime = next;
+  setProgress(next / duration);
   updateTimeLabel(true);
   updateActiveLyric('seek');
   syncSentenceRepeatOnSeek();
@@ -1548,6 +1568,14 @@ export function bindMediaEvents(): void {
     if (next === 'shuffle' && state.queue.index >= 0) rebuildShuffle(state.queue.index);
     renderTransport();
     void saveNow();
+  });
+
+  ui.stopBtn?.addEventListener('click', () => {
+    if (!currentTrack()) return;
+    if (state.queue.kind === 'video') rememberVideo();
+    else rememberAudio();
+    stopPlayback();
+    if (state.view === 'lyrics') hooks.showView(state.browse);
   });
 
   ui.bottomLyricsPlayBtn?.addEventListener('click', togglePlay);
@@ -1720,6 +1748,13 @@ export function bindMediaEvents(): void {
     }
     const row = target.closest<HTMLElement>('[data-track]');
     if (!row) return;
+    ui.trackRows.querySelectorAll('.track-row.selected').forEach((el) => el.classList.remove('selected'));
+    row.classList.add('selected');
+  });
+  ui.trackRows.addEventListener('dblclick', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const row = target?.closest<HTMLElement>('[data-track]') || null;
+    if (!row) return;
     playFromList(Number(row.dataset.track));
   });
 
@@ -1747,6 +1782,13 @@ export function bindMediaEvents(): void {
       return;
     }
     const row = target.closest<HTMLElement>('[data-video-track]');
+    if (!row) return;
+    ui.videoRows.querySelectorAll('.track-row.selected').forEach((el) => el.classList.remove('selected'));
+    row.classList.add('selected');
+  });
+  ui.videoRows.addEventListener('dblclick', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const row = target?.closest<HTMLElement>('[data-video-track]') || null;
     if (!row) return;
     playVideoFromList(Number(row.dataset.videoTrack));
   });
