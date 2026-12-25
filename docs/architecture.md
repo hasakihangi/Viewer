@@ -31,7 +31,7 @@ flowchart TB
 
 1. `BuildI18nTs` / `BuildDictTs` / `BuildModalTs`：`modules/i18n/ts/src` → `web/vendor/i18n/`，`modules/dict/ts/src` → `web/vendor/dict/`，`modules/modal/ts/src` → `web/vendor/modal/`
 2. `BuildWebTs`：`web/src/**/*.ts` → `web/js/**/*.js`（`strict: true`，不入库）
-3. `.NET 10`：构建 `I18n.Core`、`Dict.Core` 与 `Viwer.exe`
+3. `.NET 10`：构建 `I18n.Core`、`Dict.Core` 与 `Viewer.exe`
 
 ## 模块职责
 

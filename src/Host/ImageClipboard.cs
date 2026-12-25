@@ -4,11 +4,11 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media.Imaging;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class ImageClipboard
 {
-    private const string ListFormat = "Viwer.ImageList";
+    private const string ListFormat = "Viewer.ImageList";
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -78,7 +78,7 @@ internal static class ImageClipboard
 
             if (caseOnly)
             {
-                var temp = Path.Combine(parent, ".viwer-rename-" + Guid.NewGuid().ToString("N"));
+                var temp = Path.Combine(parent, ".viewer-rename-" + Guid.NewGuid().ToString("N"));
                 Directory.Move(full, temp);
                 Directory.Move(temp, target);
             }

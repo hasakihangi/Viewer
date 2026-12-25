@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text.Json;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static partial class NotepadStore
 {

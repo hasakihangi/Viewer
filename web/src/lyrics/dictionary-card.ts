@@ -106,7 +106,7 @@ export function consumeWordCardDismissedOnDown(): boolean {
 }
 
 function emitDictChanged(): void {
-  window.dispatchEvent(new CustomEvent('viwer:dict-changed'));
+  window.dispatchEvent(new CustomEvent('viewer:dict-changed'));
 }
 
 export function dismissWordCard(): boolean {

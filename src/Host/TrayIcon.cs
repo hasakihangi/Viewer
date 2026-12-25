@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal sealed class TrayIcon : IDisposable
 {
@@ -166,7 +166,7 @@ internal sealed class TrayIcon : IDisposable
             uFlags = flags,
             uCallbackMessage = WmTrayCallback,
             hIcon = _hIcon,
-            szTip = "Viwer"
+            szTip = "Viewer"
         };
     }
 

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "viwer": {
+    "viewer": {
       "command": "npx",
       "args": [
         "-y",

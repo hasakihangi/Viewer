@@ -7,8 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <RootNamespace>Viwer</RootNamespace>
-    <AssemblyName>Viwer</AssemblyName>
+    <RootNamespace>Viewer</RootNamespace>
+    <AssemblyName>Viewer</AssemblyName>
     <Version>0.1.0</Version>
     <DefaultItemExcludes>$(DefaultItemExcludes);modules\**</DefaultItemExcludes>
   </PropertyGroup>
@@ -53,6 +53,13 @@
     <Copy SourceFiles="@(_DictDistFiles)"
           DestinationFiles="@(_DictDistFiles->'web\vendor\dict\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <Content Remove="modules\dict\ts\dist\**\*" />
+      <Content Remove="web\vendor\dict\**\*" />
+      <Content Include="web\vendor\dict\**\*.js">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
+    </ItemGroup>
   </Target>
   <Target Name="BuildModalTs"
           BeforeTargets="AssignTargetPaths;BuildWebTs"
@@ -94,7 +101,7 @@
     </ItemGroup>
   </Target>
   <ItemGroup>
-    <Content Include="web\**\*" Exclude="web\src\**\*;web\node_modules\**\*;web\tsconfig.json;web\package.json;web\package-lock.json">
+    <Content Include="web\**\*" Exclude="web\src\**\*;web\node_modules\**\*;web\tsconfig.json;web\package.json;web\package-lock.json;web\vendor\i18n\**\*;web\vendor\dict\**\*;web\vendor\modal\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="default-dicts\**\*">

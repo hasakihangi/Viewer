@@ -10,9 +10,9 @@ using System.Windows.Media;
 using System.Windows.Navigation;
 using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
-using Viwer.Host;
+using Viewer.Host;
 
-namespace Viwer;
+namespace Viewer;
 
 public partial class MainWindow : Window
 {
@@ -397,7 +397,7 @@ public partial class MainWindow : Window
             if (Environment.TickCount64 - _htmlDropTick < 1200)
                 return;
 
-            var raw = await Browser.ExecuteScriptAsync("window.__viwerPendingKind || ''");
+            var raw = await Browser.ExecuteScriptAsync("window.__viewerPendingKind || ''");
             var kind = ScriptString(raw);
             if (kind != "videos" && kind != "songs" && kind != "pictures" && kind != "auto")
                 return;

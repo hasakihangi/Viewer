@@ -1,8 +1,8 @@
 # 前后端通信契约
 
 完整方法签名以代码为单一事实源：
-- 后端宿主：[Host/FileBridge.cs](file:///f:/CSharpProjects/Viwer/Host/FileBridge.cs)（挂载为 `window.chrome.webview.hostObjects.bridge`）
-- 前端类型与封装：[web/src/types/bridge.ts](file:///f:/CSharpProjects/Viwer/web/src/types/bridge.ts)、[web/src/bridge.ts](file:///f:/CSharpProjects/Viwer/web/src/bridge.ts)
+- 后端宿主：[Host/FileBridge.cs](file:///f:/CSharpProjects/Viewer/Host/FileBridge.cs)（挂载为 `window.chrome.webview.hostObjects.bridge`）
+- 前端类型与封装：[web/src/types/bridge.ts](file:///f:/CSharpProjects/Viewer/web/src/types/bridge.ts)、[web/src/bridge.ts](file:///f:/CSharpProjects/Viewer/web/src/bridge.ts)
 
 ## 调用约定
 

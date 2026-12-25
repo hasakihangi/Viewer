@@ -7,7 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class AppIcon
 {

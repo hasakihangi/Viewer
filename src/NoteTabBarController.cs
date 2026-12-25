@@ -9,9 +9,9 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Shell;
 using Microsoft.Web.WebView2.Wpf;
-using Viwer.Host;
+using Viewer.Host;
 
-namespace Viwer;
+namespace Viewer;
 
 internal sealed class NoteTabBarController
 {

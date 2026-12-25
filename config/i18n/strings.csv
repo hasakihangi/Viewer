@@ -1,8 +1,8 @@
 id,zh-CN,en,ja
-app.name,Viwer,Viwer,Viwer
+app.name,Viewer,Viewer,Viewer
 app.startupError,界面没有完成启动,Failed to start the interface,画面の起動に失敗しました
 runtime.title,需要安装 WebView2 运行时,WebView2 Runtime Required,WebView2 ランタイムが必要です
-runtime.missing,这台电脑没有可用的 Microsoft Edge WebView2 运行时。Viwer 需要它来显示界面。,Microsoft Edge WebView2 Runtime is not available on this PC. Viwer needs it to display the interface.,この PC に利用可能な Microsoft Edge WebView2 ランタイムがありません。Viwer の表示には WebView2 ランタイムが必要です。
+runtime.missing,这台电脑没有可用的 Microsoft Edge WebView2 运行时。Viewer 需要它来显示界面。,Microsoft Edge WebView2 Runtime is not available on this PC. Viewer needs it to display the interface.,この PC に利用可能な Microsoft Edge WebView2 ランタイムがありません。Viewer の表示には WebView2 ランタイムが必要です。
 runtime.startupFailed,界面没有启动。,Failed to start the interface.,画面を起動できませんでした。
 runtime.downloadLink,打开微软官方下载页面,Open Microsoft Official Download Page,Microsoft 公式ダウンロードページを開く
 titlebar.settings,设置,Settings,設定
@@ -31,7 +31,7 @@ sidebar.playlists,列表,Lists,リスト
 sidebar.emptyPlaylists,拖入文件夹以建立列表,Drop a folder to create a list,フォルダをドロップしてリストを作成
 sidebar.dragReorder,拖动排序,Drag to reorder,ドラッグして並び替え
 sidebar.remove,移除,Remove,削除
-sidebar.removeTitle,只从 Viwer 移除，不删除文件,Remove from Viwer only (keeps files),Viwer からのみ削除（ファイルは削除しません）
+sidebar.removeTitle,只从 Viewer 移除，不删除文件,Remove from Viewer only (keeps files),Viewer からのみ削除（ファイルは削除しません）
 sidebar.notepadAria,笔记目录,Notes Directory,ノート一覧
 sidebar.newNote,新建笔记,New Note,新規ノート
 sidebar.newFolder,新建文件夹,New Folder,新規フォルダ
@@ -325,7 +325,7 @@ palette.cmdKeybindings,查看快捷键,Keyboard Shortcuts,キーボードショ�
 kb.title,快捷键一览,Keyboard Shortcuts,キーボードショートカット
 kb.searchPlaceholder,搜索操作或按键…,Search action or key…,操作またはキーを検索…
 kb.empty,没有匹配的快捷键,No matching shortcuts,一致するショートカットがありません
-kb.footerHint,可在 %APPDATA%\Viwer\keybindings.json 中按集合覆盖配置,Override per group in %APPDATA%\Viwer\keybindings.json,%APPDATA%\Viwer\keybindings.json でグループ別に上書き可能
+kb.footerHint,可在 %APPDATA%\Viewer\keybindings.json 中按集合覆盖配置,Override per group in %APPDATA%\Viewer\keybindings.json,%APPDATA%\Viewer\keybindings.json でグループ別に上書き可能
 kb.customBadge,已自定义,Custom,カスタム
 kb.group.global,全局,Global,グローバル
 kb.group.globalDesc,在任意页面可用,Available across views,どの画面でも使用可能
@@ -390,7 +390,7 @@ notepad.tableDeleteCol,删除当前列,Delete Column,この列を削除
 notepad.tableDelete,删除表格,Delete Table,テーブルを削除
 notepad.tableAddRow,添加一行,Add Row,行を追加
 notepad.tableAddCol,添加一列,Add Column,列を追加
-tray.show,显示主窗口,Show Viwer,Viwer を表示
+tray.show,显示主窗口,Show Viewer,Viewer を表示
 tray.exit,退出,Exit,終了
 kb.act.notepadNewNote,新建笔记,New note,新規ノート
 notepad.menuQuickNoteFolder,快速笔记文件夹…,Quick Note Folder…,クイックノートフォルダ…

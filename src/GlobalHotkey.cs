@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 
-namespace Viwer;
+namespace Viewer;
 
 internal sealed class GlobalHotkey : IDisposable
 {

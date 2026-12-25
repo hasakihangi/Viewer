@@ -66,7 +66,7 @@ export async function renderMermaidDiagram(
     return { ok: false };
   }
 
-  const id = `viwer_mmd_${++mermaidSeq}`;
+  const id = `viewer_mmd_${++mermaidSeq}`;
   try {
     const result = await window.mermaid.render(id, trimmed);
     container.classList.remove('has-error', 'is-empty-preview');

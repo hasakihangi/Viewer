@@ -2,7 +2,7 @@ using System.IO;
 using System.Text;
 using Microsoft.Web.WebView2.Core;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 /// <summary>
 /// Serves localized image assets on demand at https://i18n.local/img/{id}?lang={lang}.

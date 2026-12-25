@@ -3,7 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static partial class NotepadStore
 {

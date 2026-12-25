@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 [System.Runtime.InteropServices.ComVisible(true)]
 public sealed class FileBridge

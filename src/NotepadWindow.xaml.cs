@@ -6,9 +6,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
-using Viwer.Host;
+using Viewer.Host;
 
-namespace Viwer;
+namespace Viewer;
 
 public partial class NotepadWindow : Window
 {

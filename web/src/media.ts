@@ -95,7 +95,7 @@ type MediaAppHooks = Omit<AppHooks, 'openCoverLightbox'> & {
 };
 
 type MediaWindow = Window & {
-  __viwerReordering?: boolean;
+  __viewerReordering?: boolean;
 };
 
 const mediaState = state as MediaRuntimeState;
@@ -1692,12 +1692,12 @@ export function bindMediaEvents(): void {
       event.preventDefault();
       return;
     }
-    mediaWindow.__viwerReordering = true;
+    mediaWindow.__viewerReordering = true;
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', grip.dataset.plGrip || '');
   });
   ui.playlistItems.addEventListener('dragover', (event) => {
-    if (!mediaWindow.__viwerReordering) return;
+    if (!mediaWindow.__viewerReordering) return;
     const target = event.target instanceof Element ? event.target : null;
     const row = target?.closest<HTMLElement>('.pl-row') || null;
     if (!row || !event.dataTransfer) return;
@@ -1711,7 +1711,7 @@ export function bindMediaEvents(): void {
     row.dataset.dropTo = String(Number(row.dataset.plIndex) + (after ? 1 : 0));
   });
   ui.playlistItems.addEventListener('drop', (event) => {
-    if (!mediaWindow.__viwerReordering || !event.dataTransfer) return;
+    if (!mediaWindow.__viewerReordering || !event.dataTransfer) return;
     event.preventDefault();
     event.stopPropagation();
     const from = Number(event.dataTransfer.getData('text/plain'));
@@ -1722,7 +1722,7 @@ export function bindMediaEvents(): void {
     suppressPlaylistClick = true;
   });
   ui.playlistItems.addEventListener('dragend', () => {
-    mediaWindow.__viwerReordering = false;
+    mediaWindow.__viewerReordering = false;
     ui.playlistItems.querySelectorAll('.pl-row').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
     suppressPlaylistClick = true;
     window.setTimeout(() => { suppressPlaylistClick = false; }, 0);

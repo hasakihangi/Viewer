@@ -1,14 +1,14 @@
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class AppPaths
 {
     public static string RoamingRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Viwer");
+        "Viewer");
 
     public static string LocalRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Viwer");
+        "Viewer");
 
     public static string SettingsFile => Path.Combine(RoamingRoot, "settings.json");
 

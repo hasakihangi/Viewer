@@ -85,7 +85,7 @@ type NotepadAppHooks = AppHooks & {
 };
 
 type NotepadWindow = Window & {
-  __viwerNotepadDragging?: boolean;
+  __viewerNotepadDragging?: boolean;
 };
 
 const notepadHooks = hooks as NotepadAppHooks;
@@ -1516,7 +1516,7 @@ export function bindNotepadEvents(): void {
       parentKey: noteBtn ? norm(noteBtn.dataset.npParent || '') : normParent(itemPath),
       batchItems
     };
-    notepadWindow.__viwerNotepadDragging = true;
+    notepadWindow.__viewerNotepadDragging = true;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', draggedTreeItem.path);
@@ -1525,7 +1525,7 @@ export function bindNotepadEvents(): void {
 
   ui.notepadTree?.addEventListener('dragend', () => {
     draggedTreeItem = null;
-    notepadWindow.__viwerNotepadDragging = false;
+    notepadWindow.__viewerNotepadDragging = false;
     clearTreeDropHighlights();
   });
 
@@ -1620,7 +1620,7 @@ export function bindNotepadEvents(): void {
     event.stopPropagation();
     const item = draggedTreeItem;
     draggedTreeItem = null;
-    notepadWindow.__viwerNotepadDragging = false;
+    notepadWindow.__viewerNotepadDragging = false;
     clearTreeDropHighlights();
 
     const noteTarget = target?.closest<HTMLElement>('[data-np-note]') || null;

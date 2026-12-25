@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using System.Windows;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal sealed record SavedQuickNoteWindow(
     double Left,

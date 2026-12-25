@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 public sealed class ImageTagDef
 {

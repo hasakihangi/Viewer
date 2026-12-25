@@ -1,7 +1,7 @@
 using System.IO;
 using I18n;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class Localizer
 {

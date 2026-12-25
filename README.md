@@ -1,4 +1,4 @@
-# Viwer
+# Viewer
 
 一款面向 Windows 的本地多媒体浏览、语言学习与笔记桌面应用。
 
@@ -25,7 +25,7 @@
 # 首次构建前安装前端依赖（如尚未安装）
 npm --prefix web install
 
-# 构建并生成 Viwer.exe
+# 构建并生成 Viewer.exe
 dotnet build
 
 # 或直接运行启动脚本

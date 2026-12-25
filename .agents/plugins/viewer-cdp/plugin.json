@@ -1,0 +1,4 @@
+{
+  "name": "viewer-cdp",
+  "description": "Attach to Viewer WebView2 via Chrome DevTools Protocol (http://127.0.0.1:27832)"
+}

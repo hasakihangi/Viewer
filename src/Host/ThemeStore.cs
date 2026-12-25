@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class ThemeStore
 {

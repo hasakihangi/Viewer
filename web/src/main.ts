@@ -54,11 +54,11 @@ type MainAppHooks = Omit<AppHooks, 'openCoverLightbox'> & {
   openCoverLightbox: (path: string) => void;
 };
 
-type MainViwerWindow = Window & {
-  __viwerDropZone?: boolean;
-  __viwerDropKind?: string;
-  __viwerReordering?: boolean;
-  __viwerNotepadDragging?: boolean;
+type MainViewerWindow = Window & {
+  __viewerDropZone?: boolean;
+  __viewerDropKind?: string;
+  __viewerReordering?: boolean;
+  __viewerNotepadDragging?: boolean;
 };
 
 interface WebView2WithObjects {
@@ -75,7 +75,7 @@ interface HostMessageData extends NoteTabActionData {
 }
 
 const mainHooks = hooks as MainAppHooks;
-const mainWindow = window as MainViwerWindow;
+const mainWindow = window as MainViewerWindow;
 
 let resumeStamp = 0;
 
@@ -198,18 +198,18 @@ function bindDrop(): void {
     current = zone;
     if (current) current.classList.add('dragover');
     const kind = dropKind(current);
-    mainWindow.__viwerDropZone = !!current;
-    mainWindow.__viwerDropKind = kind;
-    if (kind) window.__viwerPendingKind = kind;
+    mainWindow.__viewerDropZone = !!current;
+    mainWindow.__viewerDropKind = kind;
+    if (kind) window.__viewerPendingKind = kind;
   };
 
   document.addEventListener('dragenter', (event) => {
-    if (mainWindow.__viwerReordering || mainWindow.__viwerNotepadDragging) return;
+    if (mainWindow.__viewerReordering || mainWindow.__viewerNotepadDragging) return;
     event.preventDefault();
     mark(dropZoneFrom(event));
   });
   document.addEventListener('dragover', (event) => {
-    if (isDraggingPicture() || mainWindow.__viwerReordering || mainWindow.__viwerNotepadDragging) return;
+    if (isDraggingPicture() || mainWindow.__viewerReordering || mainWindow.__viewerNotepadDragging) return;
     const zone = dropZoneFrom(event);
     mark(zone);
     event.preventDefault();
@@ -220,11 +220,11 @@ function bindDrop(): void {
   });
   document.addEventListener('dragend', () => mark(null));
   document.addEventListener('drop', (event) => {
-    if (isDraggingPicture() || mainWindow.__viwerReordering || mainWindow.__viwerNotepadDragging) return;
+    if (isDraggingPicture() || mainWindow.__viewerReordering || mainWindow.__viewerNotepadDragging) return;
     const zone = dropZoneFrom(event);
     const kind = dropKind(zone);
     const files = event.dataTransfer ? event.dataTransfer.files : null;
-    window.__viwerPendingKind = kind;
+    window.__viewerPendingKind = kind;
     mark(null);
     if (!kind) {
       event.preventDefault();
@@ -511,8 +511,8 @@ function bindGlobalEvents(): void {
       return;
     }
     if (data.type !== 'foldersDropped' || !Array.isArray(data.paths) || data.paths.length === 0) return;
-    const kind = data.kind === 'videos' || data.kind === 'songs' || data.kind === 'pictures' ? data.kind : (window.__viwerPendingKind || '');
-    window.__viwerPendingKind = '';
+    const kind = data.kind === 'videos' || data.kind === 'songs' || data.kind === 'pictures' ? data.kind : (window.__viewerPendingKind || '');
+    window.__viewerPendingKind = '';
     if (kind === 'videos') void importVideoFolders(data.paths);
     else if (kind === 'songs') void importFolders(data.paths);
     else if (kind === 'pictures') void importImageFolders(data.paths);
@@ -587,7 +587,7 @@ async function init(): Promise<void> {
   mainHooks.openCoverLightbox = openCoverLightbox;
   hooks.exitSubtitleReading = exitSubtitleReading;
   hooks.positionCueLine = positionCueLine;
-  window.__viwerOpenSettings = openSettings;
+  window.__viewerOpenSettings = openSettings;
   bindModalStack();
   bindContextMenu(hideLegacyMenus);
 

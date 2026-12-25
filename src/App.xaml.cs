@@ -1,7 +1,7 @@
 using System.Text;
 using System.Windows;
 
-namespace Viwer;
+namespace Viewer;
 
 public partial class App : Application
 {
@@ -11,7 +11,7 @@ public partial class App : Application
         Host.Localizer.Load(Host.SettingsStore.ReadLanguage());
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show(args.Exception.Message, "Viwer");
+            MessageBox.Show(args.Exception.Message, "Viewer");
             args.Handled = true;
         };
         base.OnStartup(e);

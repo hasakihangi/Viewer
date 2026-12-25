@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static partial class NotepadStore
 {

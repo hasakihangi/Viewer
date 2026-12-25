@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using Dict;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class DictionaryService
 {

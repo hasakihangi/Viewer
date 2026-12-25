@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class TagReader
 {
@@ -446,7 +446,7 @@ internal static class TagReader
     }
 
     private static string CoverDirectory() =>
-        Path.Combine(Path.GetTempPath(), "Viwer", "covers");
+        Path.Combine(Path.GetTempPath(), "Viewer", "covers");
 
     private static string ReadText(string path) =>
         DecodeLegacyBytes(File.ReadAllBytes(path));

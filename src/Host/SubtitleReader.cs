@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal sealed class SubtitleTrack
 {

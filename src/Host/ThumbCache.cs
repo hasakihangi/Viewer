@@ -9,7 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 /// <summary>
 /// Grid thumbnails are decoded off the UI thread to a long edge of 480px and cached as JPEG.
@@ -63,7 +63,7 @@ internal static class ThumbCache
         var thread = new Thread(Run)
         {
             IsBackground = true,
-            Name = "Viwer thumbs"
+            Name = "Viewer thumbs"
         };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();

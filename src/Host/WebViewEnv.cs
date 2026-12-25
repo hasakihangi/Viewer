@@ -1,7 +1,7 @@
 using System.IO;
 using Microsoft.Web.WebView2.Core;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class WebViewEnv
 {

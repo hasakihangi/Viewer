@@ -11,7 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WinRtClipboard = Windows.ApplicationModel.DataTransfer.Clipboard;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static partial class NotepadStore
 {

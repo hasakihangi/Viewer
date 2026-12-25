@@ -42,12 +42,12 @@ declare global {
     };
     katex?: KatexApi;
     mermaid?: MermaidApi;
-    __viwerPendingKind?: string;
-    __viwerOpenSettings?: () => Promise<void> | void;
-    __viwerDropZone?: boolean;
-    __viwerDropKind?: string;
-    __viwerReordering?: boolean;
-    __viwerNotepadDragging?: boolean;
+    __viewerPendingKind?: string;
+    __viewerOpenSettings?: () => Promise<void> | void;
+    __viewerDropZone?: boolean;
+    __viewerDropKind?: string;
+    __viewerReordering?: boolean;
+    __viewerNotepadDragging?: boolean;
   }
 }
 

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using Windows.Media.SpeechSynthesis;
 using Windows.Storage.Streams;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 internal static class SpeechService
 {

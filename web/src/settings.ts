@@ -130,7 +130,7 @@ export async function openSettings(): Promise<void> {
   pendingDebugMode = !!state.debugMode;
 
   if (langGroup) {
-    for (const radio of langGroup.querySelectorAll<HTMLInputElement>('input[name="viwerLang"]')) {
+    for (const radio of langGroup.querySelectorAll<HTMLInputElement>('input[name="viewerLang"]')) {
       radio.checked = radio.value === pendingLang;
     }
   }
@@ -297,7 +297,7 @@ export function bindSettingsEvents(): void {
 
   langGroup?.addEventListener('change', (event) => {
     const target = event.target;
-    if (target instanceof HTMLInputElement && target.name === 'viwerLang') {
+    if (target instanceof HTMLInputElement && target.name === 'viewerLang') {
       pendingLang = target.value;
     }
   });

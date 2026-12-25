@@ -3,7 +3,7 @@ using System.IO;
 using System.Threading;
 using Microsoft.Web.WebView2.Core;
 
-namespace Viwer.Host;
+namespace Viewer.Host;
 
 /// <summary>
 /// Serves local media at https://media.local. WebView2 reads a response stream from the

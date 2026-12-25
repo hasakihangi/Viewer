@@ -1,9 +1,9 @@
-# Viwer
+# Viewer
 
 本地 Windows 应用，基于 **.NET 10 WPF + WebView2**，前端使用 **TypeScript**（`web/src/` 编译为原生 ESM 输出至 `web/js/`）。
 
 ```
-Viwer.csproj                   主项目（net10.0-windows）
+Viewer.csproj                   主项目（net10.0-windows）
 start.bat                      构建并启动 Debug
 src/                           WPF 窗口与后端源码（App / MainWindow / NotepadWindow / Host）
 config/                        内置配置（i18n/、themes/、keybindings.json）
@@ -29,10 +29,10 @@ docs/                          架构与速查文档
 
 - 前端脚本只在 `web/src/**/*.ts` 修改，禁止编辑 `web/js/`；相对导入需带 `.js` 扩展名。
 - `dotnet build` 会自动编译 TS；也可单独运行 `tsc -p web/tsconfig.json --noEmit` 校验类型。
-- 修改完成后：关闭正在运行的 `Viwer.exe` → 重新构建 → 成功启动即可，**无需自行走测试流程**（由用户测试）。仅在需要排查页面问题或用户明确要求时，再使用 CDP（见 `.agents/skills/viwer-cdp/SKILL.md`）。
-- 启动 `Viwer.exe` 时需使用后台守护模式（`IsDaemon: true`）配合 `Start-Process -Wait`（`Viwer.exe` 为 WinExe 窗口程序，不加 `-Wait` 或不设守护会导致命令结束时窗口被立即回收）：
+- 修改完成后：关闭正在运行的 `Viewer.exe` → 重新构建 → 成功启动即可，**无需自行走测试流程**（由用户测试）。仅在需要排查页面问题或用户明确要求时，再使用 CDP（见 `.agents/skills/viewer-cdp/SKILL.md`）。
+- 启动 `Viewer.exe` 时需使用后台守护模式（`IsDaemon: true`）配合 `Start-Process -Wait`（`Viewer.exe` 为 WinExe 窗口程序，不加 `-Wait` 或不设守护会导致命令结束时窗口被立即回收）：
 
 ```powershell
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=27832 --remote-allow-origins=*"
-Start-Process -FilePath "bin\Debug\net10.0-windows10.0.19041.0\Viwer.exe" -WorkingDirectory "bin\Debug\net10.0-windows10.0.19041.0" -Wait
+Start-Process -FilePath "bin\Debug\net10.0-windows10.0.19041.0\Viewer.exe" -WorkingDirectory "bin\Debug\net10.0-windows10.0.19041.0" -Wait
 ```
