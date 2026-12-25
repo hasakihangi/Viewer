@@ -1066,7 +1066,7 @@ body.has-repeat-float .word-card {
   height: 100%;
   object-fit: contain;
   background: #0D0E11;
-  cursor: pointer;
+  cursor: default;
 }
 
 .cue-line {
@@ -1291,7 +1291,7 @@ video.parked {
 .bottom:hover .bottom-lyrics-actions,
 .bottom-lyrics.vol-dragging .bottom-lyrics-actions,
 .bottom-lyrics-actions:focus-within,
-.app.lyrics-open:not(.video-stage-open) .bottom-lyrics-actions {
+.app.lyrics-open .bottom-lyrics-actions {
   opacity: 1;
   pointer-events: auto;
 }

@@ -369,6 +369,8 @@ public sealed class FileBridge
 
     public Task<string> notepadListAllNotes(string rootDir) => Task.Run(() => NotepadStore.ListAllNotes(rootDir));
 
+    public Task<string> notepadListAllFolders(string rootDir) => Task.Run(() => NotepadStore.ListAllFolders(rootDir));
+
     public Task<string> notepadLoadNote(string rootDir, string notePath) => Task.Run(() => NotepadStore.LoadNoteJson(rootDir, notePath));
 
     public Task<string> notepadSaveNote(string json) => Task.Run(() => NotepadStore.SaveNoteJson(json));
@@ -393,6 +395,12 @@ public sealed class FileBridge
 
     public Task<string> notepadDeleteItem(string rootDir, string targetPath) => Task.Run(() => NotepadStore.DeleteItem(rootDir, targetPath));
 
+    public Task<string> notepadGetLinks(string rootDir) => Task.Run(() => NotepadStore.GetLinksJson(rootDir));
+
+    public Task<string> notepadLinkNotes(string rootDir, string leftNotePath, string rightNotePath) => Task.Run(() => NotepadStore.LinkNotes(rootDir, leftNotePath, rightNotePath));
+
+    public Task<string> notepadUnlinkNote(string rootDir, string notePath) => Task.Run(() => NotepadStore.UnlinkNote(rootDir, notePath));
+
     public Task<string> notepadClearNote(string rootDir, string notePath) => Task.Run(() => NotepadStore.ClearNote(rootDir, notePath));
 
     public Task<string> notepadOpenFolder(string rootDir, string notePath) => Task.Run(() => NotepadStore.OpenNoteFolder(rootDir, notePath));
@@ -406,6 +414,9 @@ public sealed class FileBridge
 
     public Task<string> notepadSaveImageAnnotations(string rootDir, string notePath, string fileOrPath, string dataJson) =>
         Task.Run(() => NotepadStore.SaveImageAnnotations(rootDir, notePath, fileOrPath, dataJson));
+
+    public Task<string> notepadApplyImageEdits(string rootDir, string notePath, string fileOrPath, string base64) =>
+        Task.Run(() => NotepadStore.ApplyImageEdits(rootDir, notePath, fileOrPath, base64));
 
     public Task<string> notepadSaveImageData(string rootDir, string notePath, string base64) => Task.Run(() => NotepadStore.SaveImageData(rootDir, notePath, base64));
 

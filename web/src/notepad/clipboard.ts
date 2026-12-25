@@ -2,6 +2,7 @@ import { t } from '../i18n.js';
 import { bridge } from '../state.js';
 import type {
   AnnotationRect,
+  ImageCrop,
   NoteBlock,
   NotepadBlockElement,
   NotepadImageResult,
@@ -15,15 +16,22 @@ import {
   CODE_CLOSE_REGEX,
   TABLE_OPEN_REGEX,
   TABLE_CLOSE_REGEX,
+  DIVIDER_LINE_REGEX,
+  MD_HEADING_LINE_REGEX,
+  MD_HEADING_CLOSING_HASHES_REGEX,
   serializeCodeFence,
-  serializeTableFence,
+  serializeTableBlock,
   parseTableLines,
+  parseMdTableLines,
+  getLeadingTabsCount,
+  isMdTableRowLine,
+  isMdTableSeparatorLine,
   extractTableRowsFromElement,
   stripLeadingTabs,
   cleanText,
   readBlobAsDataUrl,
   extractBlockText,
-  renderInlineMathInto
+  renderInlineFormattingInto
 } from './utils.js';
 
 export interface ClipboardToolsDeps {
@@ -42,10 +50,11 @@ export interface ClipboardToolsDeps {
   createTextBlock: (text?: string, renderMath?: boolean) => HTMLDivElement;
   createHeadingBlock: (level: number, text?: string) => HTMLDivElement;
   createCloseBlock: (level: number) => HTMLDivElement;
+  createDividerBlock: () => HTMLDivElement;
   createMathBlock: (tex?: string) => HTMLDivElement;
   createCodeBlock: (code?: string, options?: CodeBlockOptions) => HTMLDivElement;
   createTableBlock: (rows?: string[][], options?: TableBlockOptions) => HTMLDivElement;
-  createImageBlock: (file: string, fullPath: string, rects?: AnnotationRect[]) => NotepadBlockElement;
+  createImageBlock: (file: string, fullPath: string, rects?: AnnotationRect[], crop?: ImageCrop | null) => NotepadBlockElement;
   insertImageBlockAtCaret: (file: string, fullPath: string) => void;
   maybeConvertHeading: (block: NotepadBlockElement | null) => boolean;
   maybeConvertSingleLineMath: (block: NotepadBlockElement | null) => boolean;
@@ -103,6 +112,11 @@ export function extractSelectionBlocks(fragment: DocumentFragment): NoteBlock[] 
       return;
     }
 
+    if (el.classList.contains('np-bold')) {
+      inlineBuf += '**' + extractBlockText(el) + '**';
+      return;
+    }
+
     if (el.dataset.type === 'math' || el.classList.contains('np-math-block')) {
       flushInline();
       blocks.push({ type: 'math', text: el.dataset.tex || '' });
@@ -127,7 +141,8 @@ export function extractSelectionBlocks(fragment: DocumentFragment): NoteBlock[] 
       blocks.push({
         type: 'table',
         rows: extractTableRowsFromElement(el),
-        tabLevel: Number(el.dataset.tabLevel) || 0
+        tabLevel: Number(el.dataset.tabLevel) || 0,
+        syntax: el.dataset.syntax === 'md' ? 'md' : 'at'
       });
       return;
     }
@@ -138,6 +153,12 @@ export function extractSelectionBlocks(fragment: DocumentFragment): NoteBlock[] 
         type: 'close',
         level: Math.min(6, Math.max(1, Number(el.dataset.level) || 1))
       });
+      return;
+    }
+
+    if (el.dataset.type === 'divider' || el.classList.contains('np-divider')) {
+      flushInline();
+      blocks.push({ type: 'divider' });
       return;
     }
 
@@ -206,6 +227,11 @@ export function extractSelectionPayload(fragment: DocumentFragment): NotepadMixe
       return;
     }
 
+    if (el.classList.contains('np-bold')) {
+      pieces.push('**' + extractBlockText(el) + '**');
+      return;
+    }
+
     if (el.dataset.type === 'math' || el.classList.contains('np-math-block')) {
       if (pieces.length > 0 && !pieces[pieces.length - 1].endsWith('\n')) pieces.push('\n');
       pieces.push(`$$\n${el.dataset.tex || ''}\n$$\n`);
@@ -222,7 +248,8 @@ export function extractSelectionPayload(fragment: DocumentFragment): NotepadMixe
 
     if (el.dataset.type === 'table' || el.classList.contains('np-table-block')) {
       if (pieces.length > 0 && !pieces[pieces.length - 1].endsWith('\n')) pieces.push('\n');
-      pieces.push(serializeTableFence(extractTableRowsFromElement(el), Number(el.dataset.tabLevel) || 0) + '\n');
+      const syntax = el.dataset.syntax === 'md' ? 'md' : 'at';
+      pieces.push(serializeTableBlock(extractTableRowsFromElement(el), Number(el.dataset.tabLevel) || 0, syntax) + '\n');
       return;
     }
 
@@ -230,6 +257,12 @@ export function extractSelectionPayload(fragment: DocumentFragment): NotepadMixe
       if (pieces.length > 0 && !pieces[pieces.length - 1].endsWith('\n')) pieces.push('\n');
       const level = Math.min(6, Math.max(1, Number(el.dataset.level) || 1));
       pieces.push('<'.repeat(level) + '\n');
+      return;
+    }
+
+    if (el.dataset.type === 'divider' || el.classList.contains('np-divider')) {
+      if (pieces.length > 0 && !pieces[pieces.length - 1].endsWith('\n')) pieces.push('\n');
+      pieces.push('---\n');
       return;
     }
 
@@ -323,6 +356,7 @@ export function createClipboardTools({
   createTextBlock,
   createHeadingBlock,
   createCloseBlock,
+  createDividerBlock,
   createMathBlock,
   createCodeBlock,
   createTableBlock,
@@ -418,23 +452,26 @@ export function createClipboardTools({
     afterRange.deleteContents();
 
     const leadingText = extractBlockText(block);
-    const firstLine = leadingText + lines[0];
-    if (block.dataset.type === 'heading') {
-      block.textContent = firstLine;
-      if (!firstLine) block.appendChild(document.createElement('br'));
-    } else {
-      const headingMatch = firstLine.match(/^(>{1,6}) (.*)$/);
-      if (headingMatch) {
-        const h = createHeadingBlock(headingMatch[1].length, headingMatch[2]);
-        editor.replaceChild(h, block);
-        block = h;
-      } else {
-        block.textContent = firstLine;
-        if (!firstLine) block.appendChild(document.createElement('br'));
-      }
-    }
+    const allLines = [leadingText + lines[0], ...lines.slice(1)];
+    allLines[allLines.length - 1] = allLines[allLines.length - 1] + trailingText;
 
-    let cursorTarget: NotepadBlockElement = block;
+    const tildeFenceOpenRegex = /^[\t ]*(~{3,})/;
+    let inTildeFence = false;
+    let tildeFenceLen = 0;
+
+    let cursorTarget: NotepadBlockElement | null = null;
+    let replacedInitial = false;
+    const emitBlock = (newEl: NotepadBlockElement): void => {
+      if (!replacedInitial) {
+        editor.replaceChild(newEl, block!);
+        replacedInitial = true;
+        cursorTarget = newEl;
+      } else {
+        cursorTarget!.after(newEl);
+        cursorTarget = newEl;
+      }
+    };
+
     let inPasteCode = false;
     let pasteCodeTabs = 0;
     let pasteCodeLang = '';
@@ -444,15 +481,21 @@ export function createClipboardTools({
     let pasteTableTabs = 0;
     let pasteTableOpenRaw = '';
     let pasteTableLines: string[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const isLast = i === lines.length - 1;
-      const lineText = isLast ? lines[i] + trailingText : lines[i];
+
+    for (let i = 0; i < allLines.length; i++) {
+      const lineText = allLines[i];
+      if (i === 0 && block.dataset.type === 'heading') {
+        block.textContent = lineText;
+        if (!lineText) block.appendChild(document.createElement('br'));
+        replacedInitial = true;
+        cursorTarget = block;
+        continue;
+      }
+
       if (inPasteCode) {
         if (CODE_CLOSE_REGEX.test(lineText)) {
           const codeText = pasteCodeLines.map((cl) => stripLeadingTabs(cl, pasteCodeTabs)).join('\n');
-          const codeBlock = createCodeBlock(codeText, { tabLevel: pasteCodeTabs, lang: pasteCodeLang });
-          cursorTarget.after(codeBlock);
-          cursorTarget = codeBlock;
+          emitBlock(createCodeBlock(codeText, { tabLevel: pasteCodeTabs, lang: pasteCodeLang }));
           inPasteCode = false;
           pasteCodeTabs = 0;
           pasteCodeLang = '';
@@ -463,11 +506,24 @@ export function createClipboardTools({
         pasteCodeLines.push(lineText);
         continue;
       }
+
+      if (inTildeFence) {
+        emitBlock(createTextBlock(lineText, false));
+        const trimmed = lineText.replace(/^[\t ]+/, '');
+        if (trimmed.length >= tildeFenceLen && trimmed[0] === '~') {
+          let count = 0;
+          while (count < trimmed.length && trimmed[count] === '~') count++;
+          if (count >= tildeFenceLen && trimmed.slice(count).trim().length === 0) {
+            inTildeFence = false;
+            tildeFenceLen = 0;
+          }
+        }
+        continue;
+      }
+
       if (inPasteTable) {
         if (TABLE_CLOSE_REGEX.test(lineText)) {
-          const tableBlock = createTableBlock(parseTableLines(pasteTableLines, pasteTableTabs), { tabLevel: pasteTableTabs });
-          cursorTarget.after(tableBlock);
-          cursorTarget = tableBlock;
+          emitBlock(createTableBlock(parseTableLines(pasteTableLines, pasteTableTabs), { tabLevel: pasteTableTabs, syntax: 'at' }));
           inPasteTable = false;
           pasteTableTabs = 0;
           pasteTableOpenRaw = '';
@@ -477,6 +533,7 @@ export function createClipboardTools({
         pasteTableLines.push(lineText);
         continue;
       }
+
       const codeOpen = lineText.match(CODE_OPEN_REGEX);
       if (codeOpen) {
         inPasteCode = true;
@@ -486,6 +543,15 @@ export function createClipboardTools({
         pasteCodeLines = [];
         continue;
       }
+
+      const tildeOpen = lineText.match(tildeFenceOpenRegex);
+      if (tildeOpen) {
+        inTildeFence = true;
+        tildeFenceLen = tildeOpen[1].length;
+        emitBlock(createTextBlock(lineText, false));
+        continue;
+      }
+
       const tableOpen = lineText.match(TABLE_OPEN_REGEX);
       if (tableOpen) {
         inPasteTable = true;
@@ -494,56 +560,85 @@ export function createClipboardTools({
         pasteTableLines = [];
         continue;
       }
-      const headingMatch = lineText.match(/^(>{1,6}) (.*)$/);
-      const closeMatch = lineText.match(/^(<{1,6})\s*$/);
-      let nextBlock: NotepadBlockElement;
-      if (headingMatch) nextBlock = createHeadingBlock(headingMatch[1].length, headingMatch[2]);
-      else if (closeMatch) nextBlock = createCloseBlock(closeMatch[1].length);
-      else nextBlock = createTextBlock(lineText, true);
-      cursorTarget.after(nextBlock);
-      cursorTarget = nextBlock;
-    }
-    if (inPasteCode) {
-      const openBlock = createTextBlock(pasteCodeOpenRaw, false);
-      cursorTarget.after(openBlock);
-      cursorTarget = openBlock;
-      for (const cl of pasteCodeLines) {
-        const b = createTextBlock(cl, false);
-        cursorTarget.after(b);
-        cursorTarget = b;
+
+      // Markdown pipe table: header + separator + optional body rows
+      if (i + 1 < allLines.length) {
+        const mdTabs = getLeadingTabsCount(lineText);
+        if (
+          isMdTableRowLine(lineText, mdTabs)
+          && getLeadingTabsCount(allLines[i + 1]) === mdTabs
+          && isMdTableSeparatorLine(allLines[i + 1], mdTabs)
+        ) {
+          const bodyLines: string[] = [];
+          let nextIdx = i + 2;
+          while (
+            nextIdx < allLines.length
+            && getLeadingTabsCount(allLines[nextIdx]) === mdTabs
+            && isMdTableRowLine(allLines[nextIdx], mdTabs)
+          ) {
+            bodyLines.push(allLines[nextIdx]);
+            nextIdx++;
+          }
+          emitBlock(createTableBlock(parseMdTableLines(lineText, bodyLines, mdTabs), { tabLevel: mdTabs, syntax: 'md' }));
+          i = nextIdx - 1;
+          continue;
+        }
       }
-    }
-    if (inPasteTable) {
-      const openBlock = createTextBlock(pasteTableOpenRaw, false);
-      cursorTarget.after(openBlock);
-      cursorTarget = openBlock;
-      for (const tl of pasteTableLines) {
-        const b = createTextBlock(tl, false);
-        cursorTarget.after(b);
-        cursorTarget = b;
+
+      const headingMatch = lineText.match(/^(>{1,6}) (.*)$/);
+      const mdHeadingMatch = !headingMatch ? lineText.match(MD_HEADING_LINE_REGEX) : null;
+      const closeMatch = lineText.match(/^(<{1,6})\s*$/);
+      if (headingMatch) {
+        emitBlock(createHeadingBlock(headingMatch[1].length, headingMatch[2]));
+      } else if (mdHeadingMatch) {
+        const level = mdHeadingMatch[1].length;
+        const title = mdHeadingMatch[2].replace(MD_HEADING_CLOSING_HASHES_REGEX, '');
+        emitBlock(createHeadingBlock(level, title));
+      } else if (closeMatch) {
+        emitBlock(createCloseBlock(closeMatch[1].length));
+      } else if (DIVIDER_LINE_REGEX.test(lineText)) {
+        emitBlock(createDividerBlock());
+      } else {
+        emitBlock(createTextBlock(lineText, true));
       }
     }
 
+    if (inPasteCode) {
+      emitBlock(createTextBlock(pasteCodeOpenRaw, false));
+      for (const cl of pasteCodeLines) emitBlock(createTextBlock(cl, false));
+    }
+    if (inPasteTable) {
+      emitBlock(createTextBlock(pasteTableOpenRaw, false));
+      for (const tl of pasteTableLines) emitBlock(createTextBlock(tl, false));
+    }
+
     ensureStructure();
-    if (cursorTarget.dataset.type === 'close' || cursorTarget.dataset.type === 'code' || cursorTarget.dataset.type === 'table') {
-      const after = cursorTarget.nextElementSibling || createTextBlock('');
-      if (!after.parentNode) cursorTarget.after(after);
+    const finalTarget = cursorTarget || block;
+    if (
+      finalTarget.dataset.type === 'close'
+      || finalTarget.dataset.type === 'divider'
+      || finalTarget.dataset.type === 'code'
+      || finalTarget.dataset.type === 'table'
+    ) {
+      const after = finalTarget.nextElementSibling || createTextBlock('');
+      if (!after.parentNode) finalTarget.after(after);
       placeCaret(after, false);
     } else {
-      placeCaret(cursorTarget, true);
-      cursorTarget.scrollIntoView({ block: 'nearest' });
+      placeCaret(finalTarget, true);
+      finalTarget.scrollIntoView({ block: 'nearest' });
     }
     scheduleSave();
   }
 
   function createDomFromInternalBlock(b: NoteBlock | null | undefined): NotepadBlockElement {
     if (!b) return createTextBlock('');
-    if (b.type === 'image') return createImageBlock(b.file || '', b.path || '', b.rects || []);
+    if (b.type === 'image') return createImageBlock(b.file || '', b.path || '', b.rects || [], b.crop ?? null);
     if (b.type === 'heading') return createHeadingBlock(b.level || 1, b.text || '');
     if (b.type === 'close') return createCloseBlock(b.level || 1);
+    if (b.type === 'divider') return createDividerBlock();
     if (b.type === 'math') return createMathBlock(b.text || '');
     if (b.type === 'code') return createCodeBlock(b.text || '', { tabLevel: b.tabLevel || 0, lang: b.lang || '' });
-    if (b.type === 'table') return createTableBlock(b.rows || [], { tabLevel: b.tabLevel || 0 });
+    if (b.type === 'table') return createTableBlock(b.rows || [], { tabLevel: b.tabLevel || 0, syntax: b.syntax === 'md' ? 'md' : 'at' });
     return createTextBlock(b.text || '', true);
   }
 
@@ -590,7 +685,7 @@ export function createClipboardTools({
       const combinedFirst = leadingText + (blocks[0].text || '');
       block.textContent = combinedFirst;
       if (!combinedFirst) block.appendChild(document.createElement('br'));
-      else renderInlineMathInto(block);
+      else renderInlineFormattingInto(block);
       startIdx = 1;
     } else if (canSplitCurrent && leadingText === '' && block.dataset.type === 'text') {
       const firstEl = createDomFromInternalBlock(blocks[0]);
@@ -612,7 +707,7 @@ export function createClipboardTools({
       if (cursorTarget.dataset.type === 'text') {
         const merged = extractBlockText(cursorTarget) + trailingText;
         cursorTarget.textContent = merged;
-        renderInlineMathInto(cursorTarget);
+        renderInlineFormattingInto(cursorTarget);
       } else {
         const tailBlock = createTextBlock(trailingText, true);
         cursorTarget.after(tailBlock);
@@ -711,12 +806,14 @@ export function createClipboardTools({
       } else if (block.type === 'close') {
         const level = Math.min(6, Math.max(1, Number(block.level) || 1));
         lines.push('<'.repeat(level));
+      } else if (block.type === 'divider') {
+        lines.push('---');
       } else if (block.type === 'math') {
         lines.push(`$$\n${block.text || ''}\n$$`);
       } else if (block.type === 'code') {
         lines.push(serializeCodeFence(block.text || '', block.tabLevel || 0, block.lang || ''));
       } else if (block.type === 'table') {
-        lines.push(serializeTableFence(block.rows || [], block.tabLevel || 0));
+        lines.push(serializeTableBlock(block.rows || [], block.tabLevel || 0, block.syntax === 'md' ? 'md' : 'at'));
       } else {
         lines.push(block.text || '');
       }

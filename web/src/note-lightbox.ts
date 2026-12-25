@@ -1,7 +1,8 @@
 import { t } from './i18n.js';
+import { iconSvg } from './icons.js';
 import { bridgeClient } from './bridge.js';
 import { mediaUrl } from './state.js';
-import type { AnnotationRect } from './types/notepad.js';
+import type { AnnotationRect, ImageCrop } from './types/notepad.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -21,13 +22,20 @@ export interface RenderRectsOptions {
   strokeScale?: number;
 }
 
+export interface NoteImageChangePayload {
+  rects: AnnotationRect[];
+  crop: ImageCrop | null;
+  imageUpdated?: boolean;
+}
+
 export interface NoteImageLightboxOptions {
   rootDir: string;
   notePath: string;
   file?: string;
   fullPath: string;
   rects?: AnnotationRect[];
-  onChange?: ((rects: AnnotationRect[]) => void) | null;
+  crop?: ImageCrop | null;
+  onChange?: ((payload: NoteImageChangePayload) => void) | null;
 }
 
 interface ActiveSession {
@@ -36,14 +44,86 @@ interface ActiveSession {
   file?: string;
   fullPath: string;
   rects: AnnotationRect[];
-  onChange: ((rects: AnnotationRect[]) => void) | null;
+  crop: ImageCrop | null;
+  onChange: ((payload: NoteImageChangePayload) => void) | null;
 }
+
+type ToolMode = 'select' | 'rect' | 'crop';
 
 type InteractionState =
   | { mode: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
   | { mode: 'resize'; handle: string; rect: AnnotationRect; orig: { x: number; y: number; w: number; h: number } }
   | { mode: 'move'; rect: AnnotationRect; startPt: { x: number; y: number }; origX: number; origY: number; moved: boolean }
-  | { mode: 'draw'; rect: AnnotationRect; anchor: { x: number; y: number }; hitFallback: AnnotationRect | null };
+  | { mode: 'draw'; rect: AnnotationRect; anchor: { x: number; y: number }; hitFallback: AnnotationRect | null }
+  | { mode: 'crop-resize'; handle: string; orig: ImageCrop }
+  | { mode: 'crop-move'; startPt: { x: number; y: number }; orig: ImageCrop; moved: boolean }
+  | { mode: 'crop-draw'; anchor: { x: number; y: number }; prevCrop: ImageCrop | null };
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export function normalizeCrop(crop: ImageCrop | null | undefined): ImageCrop | null {
+  if (!crop) return null;
+  const x = clamp(Number(crop.x) || 0, 0, 1);
+  const y = clamp(Number(crop.y) || 0, 0, 1);
+  const w = clamp(Number(crop.w) || 0, 0, 1 - x);
+  const h = clamp(Number(crop.h) || 0, 0, 1 - y);
+  if (w < 0.01 || h < 0.01) return null;
+  if (x <= 0.0005 && y <= 0.0005 && w >= 0.9995 && h >= 0.9995) return null;
+  return { x, y, w, h };
+}
+
+export function applyCropToImageFrame(
+  frameEl: HTMLElement | null,
+  imgEl: HTMLImageElement | null,
+  svgEl: SVGSVGElement | null,
+  crop: ImageCrop | null | undefined
+): void {
+  if (!frameEl || !imgEl) return;
+  const c = normalizeCrop(crop);
+  if (!c) {
+    frameEl.classList.remove('is-cropped');
+    frameEl.style.width = '';
+    frameEl.style.aspectRatio = '';
+    imgEl.style.position = '';
+    imgEl.style.left = '';
+    imgEl.style.top = '';
+    imgEl.style.width = '';
+    imgEl.style.height = '';
+    imgEl.style.maxWidth = '';
+    imgEl.style.maxHeight = '';
+    if (svgEl) svgEl.setAttribute('viewBox', '0 0 1000 1000');
+    return;
+  }
+
+  const nw = imgEl.naturalWidth;
+  const nh = imgEl.naturalHeight;
+  if (nw <= 0 || nh <= 0) {
+    if (svgEl) {
+      svgEl.setAttribute('viewBox', `${c.x * 1000} ${c.y * 1000} ${c.w * 1000} ${c.h * 1000}`);
+    }
+    return;
+  }
+
+  const cw = Math.max(1, nw * c.w);
+  const ch = Math.max(1, nh * c.h);
+  frameEl.classList.add('is-cropped');
+  frameEl.style.width = `min(${Math.round(cw)}px, 100%)`;
+  frameEl.style.aspectRatio = `${cw} / ${ch}`;
+
+  imgEl.style.position = 'absolute';
+  imgEl.style.maxWidth = 'none';
+  imgEl.style.maxHeight = 'none';
+  imgEl.style.width = `${(1 / c.w) * 100}%`;
+  imgEl.style.height = `${(1 / c.h) * 100}%`;
+  imgEl.style.left = `${(-c.x / c.w) * 100}%`;
+  imgEl.style.top = `${(-c.y / c.h) * 100}%`;
+
+  if (svgEl) {
+    svgEl.setAttribute('viewBox', `${c.x * 1000} ${c.y * 1000} ${c.w * 1000} ${c.h * 1000}`);
+  }
+}
 
 export function renderRectsToSvg(
   svgEl: SVGSVGElement | null,
@@ -103,17 +183,20 @@ let stageEl: HTMLDivElement | null = null;
 let contentEl: HTMLDivElement | null = null;
 let imgEl: HTMLImageElement | null = null;
 let svgEl: SVGSVGElement | null = null;
+let cropSvgEl: SVGSVGElement | null = null;
 let handlesLayer: HTMLDivElement | null = null;
 let toolbarEl: HTMLDivElement | null = null;
 let selectToolBtn: HTMLButtonElement | null = null;
 let rectToolBtn: HTMLButtonElement | null = null;
+let cropToolBtn: HTMLButtonElement | null = null;
 let colorBtn: HTMLButtonElement | null = null;
 let colorDot: HTMLSpanElement | null = null;
 let colorPopover: HTMLDivElement | null = null;
 let deleteBtn: HTMLButtonElement | null = null;
+let applyBtn: HTMLButtonElement | null = null;
 
 let activeSession: ActiveSession | null = null;
-let currentTool: 'select' | 'rect' = 'rect';
+let currentTool: ToolMode = 'rect';
 let currentColor = PALETTE_COLORS[0];
 let scale = 1;
 let panX = 0;
@@ -122,10 +205,7 @@ let baseW = 0;
 let baseH = 0;
 let selectedId: string | null = null;
 let interaction: InteractionState | null = null;
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
+let applyingEdits = false;
 
 function genId(): string {
   return 'r_' + Math.random().toString(36).slice(2, 10);
@@ -135,38 +215,157 @@ function isOpen(): boolean {
   return !!(overlay && !overlay.hidden && activeSession);
 }
 
+/**
+ * Returns the active viewport crop applied to the lightbox image.
+ * In `crop` mode we always show the full uncropped image so the user can adjust the crop box.
+ */
+function activeViewCrop(): ImageCrop | null {
+  if (!activeSession || currentTool === 'crop') return null;
+  return activeSession.crop;
+}
+
 function updateTransform(): void {
   if (!contentEl) return;
   contentEl.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
 }
 
+function applyLightboxViewportCrop(): void {
+  if (!contentEl || !imgEl || !svgEl) return;
+  const vc = activeViewCrop();
+  if (!vc) {
+    contentEl.classList.remove('is-cropped');
+    imgEl.style.position = '';
+    imgEl.style.left = '';
+    imgEl.style.top = '';
+    imgEl.style.width = '';
+    imgEl.style.height = '';
+    svgEl.setAttribute('viewBox', '0 0 1000 1000');
+  } else {
+    contentEl.classList.add('is-cropped');
+    imgEl.style.position = 'absolute';
+    imgEl.style.width = `${(1 / vc.w) * 100}%`;
+    imgEl.style.height = `${(1 / vc.h) * 100}%`;
+    imgEl.style.left = `${(-vc.x / vc.w) * 100}%`;
+    imgEl.style.top = `${(-vc.y / vc.h) * 100}%`;
+    svgEl.setAttribute('viewBox', `${vc.x * 1000} ${vc.y * 1000} ${vc.w * 1000} ${vc.h * 1000}`);
+  }
+}
+
 function fitToViewport(): void {
   if (!imgEl || !stageEl || !contentEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+  const vc = activeViewCrop();
+  const srcW = vc ? imgEl.naturalWidth * vc.w : imgEl.naturalWidth;
+  const srcH = vc ? imgEl.naturalHeight * vc.h : imgEl.naturalHeight;
   const sw = Math.max(200, stageEl.clientWidth - 64);
   const sh = Math.max(200, stageEl.clientHeight - 120);
-  const ratio = Math.min(sw / imgEl.naturalWidth, sh / imgEl.naturalHeight, 1);
-  baseW = Math.max(1, Math.round(imgEl.naturalWidth * ratio));
-  baseH = Math.max(1, Math.round(imgEl.naturalHeight * ratio));
+  const ratio = Math.min(sw / srcW, sh / srcH, 1);
+  baseW = Math.max(1, Math.round(srcW * ratio));
+  baseH = Math.max(1, Math.round(srcH * ratio));
   contentEl.style.width = `${baseW}px`;
   contentEl.style.height = `${baseH}px`;
+  applyLightboxViewportCrop();
   scale = 1;
   panX = 0;
   panY = 0;
   updateTransform();
 }
 
-function renderOverlay(): void {
-  if (!activeSession || !svgEl) return;
-  renderRectsToSvg(svgEl, activeSession.rects, { selectedId, strokeScale: 1 });
-  renderHandles();
-  updateToolbarState();
+function renderCropOverlay(): void {
+  if (!cropSvgEl) return;
+  cropSvgEl.innerHTML = '';
+  if (!activeSession || currentTool !== 'crop') {
+    cropSvgEl.style.display = 'none';
+    return;
+  }
+  cropSvgEl.style.display = '';
+
+  const c = activeSession.crop || { x: 0, y: 0, w: 1, h: 1 };
+  const x = c.x * 1000;
+  const y = c.y * 1000;
+  const w = c.w * 1000;
+  const h = c.h * 1000;
+
+  // Dimmed mask outside crop region
+  const maskPath = document.createElementNS(SVG_NS, 'path');
+  maskPath.setAttribute(
+    'd',
+    `M0 0 H1000 V1000 H0 Z M${x} ${y} H${x + w} V${y + h} H${x} Z`
+  );
+  maskPath.setAttribute('fill', 'rgba(0, 0, 0, 0.56)');
+  maskPath.setAttribute('fill-rule', 'evenodd');
+  cropSvgEl.appendChild(maskPath);
+
+  // Rule-of-thirds grid lines
+  for (let i = 1; i <= 2; i++) {
+    const gx = x + (w * i) / 3;
+    const gy = y + (h * i) / 3;
+    const vLine = document.createElementNS(SVG_NS, 'line');
+    vLine.setAttribute('x1', String(gx));
+    vLine.setAttribute('y1', String(y));
+    vLine.setAttribute('x2', String(gx));
+    vLine.setAttribute('y2', String(y + h));
+    vLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.32)');
+    vLine.setAttribute('stroke-width', '1');
+    vLine.setAttribute('vector-effect', 'non-scaling-stroke');
+    cropSvgEl.appendChild(vLine);
+
+    const hLine = document.createElementNS(SVG_NS, 'line');
+    hLine.setAttribute('x1', String(x));
+    hLine.setAttribute('y1', String(gy));
+    hLine.setAttribute('x2', String(x + w));
+    hLine.setAttribute('y2', String(gy));
+    hLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.32)');
+    hLine.setAttribute('stroke-width', '1');
+    hLine.setAttribute('vector-effect', 'non-scaling-stroke');
+    cropSvgEl.appendChild(hLine);
+  }
+
+  // Crisp crop border
+  const border = document.createElementNS(SVG_NS, 'rect');
+  border.setAttribute('x', String(x));
+  border.setAttribute('y', String(y));
+  border.setAttribute('width', String(w));
+  border.setAttribute('height', String(h));
+  border.setAttribute('fill', 'none');
+  border.setAttribute('stroke', '#FFFFFF');
+  border.setAttribute('stroke-width', '2');
+  border.setAttribute('vector-effect', 'non-scaling-stroke');
+  cropSvgEl.appendChild(border);
 }
 
 function renderHandles(): void {
   if (!handlesLayer || !activeSession) return;
   handlesLayer.innerHTML = '';
+
+  if (currentTool === 'crop') {
+    const c = activeSession.crop || { x: 0, y: 0, w: 1, h: 1 };
+    const handles = [
+      { key: 'nw', x: c.x, y: c.y },
+      { key: 'n', x: c.x + c.w / 2, y: c.y },
+      { key: 'ne', x: c.x + c.w, y: c.y },
+      { key: 'e', x: c.x + c.w, y: c.y + c.h / 2 },
+      { key: 'se', x: c.x + c.w, y: c.y + c.h },
+      { key: 's', x: c.x + c.w / 2, y: c.y + c.h },
+      { key: 'sw', x: c.x, y: c.y + c.h },
+      { key: 'w', x: c.x, y: c.y + c.h / 2 }
+    ];
+    for (const item of handles) {
+      const h = document.createElement('div');
+      h.className = `nplb-handle nplb-crop-handle nplb-handle-${item.key}`;
+      h.dataset.cropHandle = item.key;
+      h.style.left = `${item.x * 100}%`;
+      h.style.top = `${item.y * 100}%`;
+      handlesLayer.appendChild(h);
+    }
+    return;
+  }
+
   const sel = selectedId ? activeSession.rects.find((r) => r.id === selectedId) : null;
   if (!sel) return;
+
+  const vc = activeViewCrop();
+  const toViewX = (nx: number): number => (vc ? ((nx - vc.x) / vc.w) * 100 : nx * 100);
+  const toViewY = (ny: number): number => (vc ? ((ny - vc.y) / vc.h) * 100 : ny * 100);
 
   const corners = [
     { key: 'nw', x: sel.x, y: sel.y },
@@ -179,22 +378,51 @@ function renderHandles(): void {
     const h = document.createElement('div');
     h.className = `nplb-handle nplb-handle-${c.key}`;
     h.dataset.handle = c.key;
-    h.style.left = `${c.x * 100}%`;
-    h.style.top = `${c.y * 100}%`;
+    h.style.left = `${toViewX(c.x)}%`;
+    h.style.top = `${toViewY(c.y)}%`;
     handlesLayer.appendChild(h);
   }
 }
 
+function renderOverlay(): void {
+  if (!activeSession || !svgEl) return;
+  applyLightboxViewportCrop();
+  renderRectsToSvg(svgEl, activeSession.rects, {
+    selectedId: currentTool === 'crop' ? null : selectedId,
+    strokeScale: 1
+  });
+  renderCropOverlay();
+  renderHandles();
+  updateToolbarState();
+}
+
 function updateToolbarState(): void {
-  if (!toolbarEl || !selectToolBtn || !rectToolBtn || !stageEl) return;
+  if (!toolbarEl || !selectToolBtn || !rectToolBtn || !cropToolBtn || !stageEl) return;
   selectToolBtn.classList.toggle('active', currentTool === 'select');
   rectToolBtn.classList.toggle('active', currentTool === 'rect');
+  cropToolBtn.classList.toggle('active', currentTool === 'crop');
   stageEl.dataset.tool = currentTool;
 
   const sel = selectedId && activeSession ? activeSession.rects.find((r) => r.id === selectedId) : null;
   const shownColor = sel ? sel.color : currentColor;
   if (colorDot) colorDot.style.borderColor = shownColor;
-  if (deleteBtn) deleteBtn.disabled = !sel;
+
+  if (deleteBtn) {
+    if (currentTool === 'crop') {
+      deleteBtn.disabled = !(activeSession && activeSession.crop);
+      deleteBtn.title = t('annotate.resetCrop');
+      deleteBtn.setAttribute('aria-label', t('annotate.resetCrop'));
+    } else {
+      deleteBtn.disabled = !sel;
+      deleteBtn.title = t('annotate.deleteBox');
+      deleteBtn.setAttribute('aria-label', t('annotate.deleteBox'));
+    }
+  }
+
+  if (applyBtn) {
+    const hasEdits = !!(activeSession && (activeSession.rects.length > 0 || activeSession.crop));
+    applyBtn.disabled = !hasEdits || applyingEdits;
+  }
 
   if (colorPopover) {
     for (const sw of colorPopover.querySelectorAll<HTMLElement>('.nplb-swatch')) {
@@ -203,22 +431,102 @@ function updateToolbarState(): void {
   }
 }
 
-async function persistRects(): Promise<void> {
+async function persistAnnotations(): Promise<void> {
   if (!activeSession) return;
   const session = activeSession;
-  const snapshot = session.rects.map((r) => ({ ...r }));
+  const snapshotRects = session.rects.map((r) => ({ ...r }));
+  const snapshotCrop = normalizeCrop(session.crop);
+  session.crop = snapshotCrop;
   if (typeof session.onChange === 'function') {
-    session.onChange(snapshot);
+    session.onChange({ rects: snapshotRects, crop: snapshotCrop });
   }
   try {
     await bridgeClient.notepadSaveImageAnnotations(
       session.rootDir,
       session.notePath,
       session.file || session.fullPath,
-      { version: 1, rects: snapshot }
+      { version: 1, rects: snapshotRects, crop: snapshotCrop }
     );
   } catch {
     // Keep in-memory state if save fails transiently.
+  }
+}
+
+async function applyEditsToImage(): Promise<void> {
+  if (!activeSession || !imgEl || applyingEdits) return;
+  if (activeSession.rects.length === 0 && !activeSession.crop) return;
+  const nw = imgEl.naturalWidth;
+  const nh = imgEl.naturalHeight;
+  if (nw <= 0 || nh <= 0) return;
+
+  applyingEdits = true;
+  updateToolbarState();
+
+  try {
+    const crop = normalizeCrop(activeSession.crop) || { x: 0, y: 0, w: 1, h: 1 };
+    const sx = Math.round(crop.x * nw);
+    const sy = Math.round(crop.y * nh);
+    const sw = Math.max(1, Math.round(crop.w * nw));
+    const sh = Math.max(1, Math.round(crop.h * nh));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    // Match visual non-scaling-stroke thickness scaled to native image resolution.
+    const viewScale = baseW > 0 ? (sw / baseW) : 1;
+    for (const r of activeSession.rects) {
+      if (!r || r.w <= 0 || r.h <= 0) continue;
+      const rx = r.x * nw - sx;
+      const ry = r.y * nh - sy;
+      const rw = r.w * nw;
+      const rh = r.h * nh;
+      ctx.save();
+      ctx.strokeStyle = r.color || '#E23D3D';
+      ctx.lineWidth = Math.max(1.5, (Number(r.strokeWidth) || 3) * viewScale);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    }
+
+    const lowerPath = (activeSession.file || activeSession.fullPath || '').toLowerCase();
+    const isJpeg = lowerPath.endsWith('.jpg') || lowerPath.endsWith('.jpeg');
+    const mime = isJpeg ? 'image/jpeg' : 'image/png';
+    const dataUrl = isJpeg ? canvas.toDataURL(mime, 0.94) : canvas.toDataURL(mime);
+
+    const session = activeSession;
+    const res = await bridgeClient.notepadApplyImageEdits(
+      session.rootDir,
+      session.notePath,
+      session.file || session.fullPath,
+      dataUrl
+    );
+    if (!res.ok || activeSession !== session) return;
+
+    session.rects = [];
+    session.crop = null;
+    selectedId = null;
+    if (currentTool === 'crop') currentTool = 'rect';
+
+    const cacheBustUrl = `${mediaUrl(session.fullPath)}?v=${Date.now()}`;
+    if (imgEl) {
+      imgEl.onload = () => {
+        fitToViewport();
+        renderOverlay();
+      };
+      imgEl.src = cacheBustUrl;
+    }
+
+    if (typeof session.onChange === 'function') {
+      session.onChange({ rects: [], crop: null, imageUpdated: true });
+    }
+    renderOverlay();
+  } finally {
+    applyingEdits = false;
+    updateToolbarState();
   }
 }
 
@@ -226,17 +534,24 @@ function clientToNormalized(clientX: number, clientY: number): { x: number; y: n
   if (!contentEl) return { x: 0, y: 0 };
   const rect = contentEl.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const localX = clamp((clientX - rect.left) / rect.width, 0, 1);
+  const localY = clamp((clientY - rect.top) / rect.height, 0, 1);
+  const vc = activeViewCrop();
+  if (!vc) return { x: localX, y: localY };
   return {
-    x: clamp((clientX - rect.left) / rect.width, 0, 1),
-    y: clamp((clientY - rect.top) / rect.height, 0, 1)
+    x: clamp(vc.x + localX * vc.w, 0, 1),
+    y: clamp(vc.y + localY * vc.h, 0, 1)
   };
 }
 
 function hitTestRect(nx: number, ny: number): { rect: AnnotationRect; onBorder: boolean } | null {
   if (!activeSession || activeSession.rects.length === 0 || !contentEl) return null;
   const rect = contentEl.getBoundingClientRect();
-  const tolX = 8 / Math.max(1, rect.width);
-  const tolY = 8 / Math.max(1, rect.height);
+  const vc = activeViewCrop();
+  const spanX = vc ? vc.w : 1;
+  const spanY = vc ? vc.h : 1;
+  const tolX = (8 / Math.max(1, rect.width)) * spanX;
+  const tolY = (8 / Math.max(1, rect.height)) * spanY;
 
   for (let i = activeSession.rects.length - 1; i >= 0; i--) {
     const r = activeSession.rects[i];
@@ -254,13 +569,37 @@ function hitTestRect(nx: number, ny: number): { rect: AnnotationRect; onBorder: 
 }
 
 function deleteSelectedRect(): void {
-  if (!activeSession || !selectedId) return;
+  if (!activeSession) return;
+  if (currentTool === 'crop') {
+    if (!activeSession.crop) return;
+    activeSession.crop = null;
+    renderOverlay();
+    void persistAnnotations();
+    return;
+  }
+  if (!selectedId) return;
   const idx = activeSession.rects.findIndex((r) => r.id === selectedId);
   if (idx < 0) return;
   activeSession.rects.splice(idx, 1);
   selectedId = null;
   renderOverlay();
-  void persistRects();
+  void persistAnnotations();
+}
+
+function setTool(nextTool: ToolMode): void {
+  if (currentTool === nextTool) {
+    hideColorPopover();
+    return;
+  }
+  const wasCrop = currentTool === 'crop';
+  const isCrop = nextTool === 'crop';
+  currentTool = nextTool;
+  if (isCrop) selectedId = null;
+  hideColorPopover();
+  if (wasCrop !== isCrop) {
+    fitToViewport();
+  }
+  renderOverlay();
 }
 
 function hideColorPopover(): void {
@@ -286,16 +625,23 @@ function ensureDom(): void {
   imgEl.className = 'nplb-img';
   imgEl.alt = '';
   imgEl.draggable = false;
+  imgEl.crossOrigin = 'anonymous';
 
   svgEl = document.createElementNS(SVG_NS, 'svg');
   svgEl.setAttribute('class', 'nplb-svg');
   svgEl.setAttribute('viewBox', '0 0 1000 1000');
   svgEl.setAttribute('preserveAspectRatio', 'none');
 
+  cropSvgEl = document.createElementNS(SVG_NS, 'svg');
+  cropSvgEl.setAttribute('class', 'nplb-crop-svg');
+  cropSvgEl.setAttribute('viewBox', '0 0 1000 1000');
+  cropSvgEl.setAttribute('preserveAspectRatio', 'none');
+  cropSvgEl.style.display = 'none';
+
   handlesLayer = document.createElement('div');
   handlesLayer.className = 'nplb-handles';
 
-  contentEl.append(imgEl, svgEl, handlesLayer);
+  contentEl.append(imgEl, svgEl, cropSvgEl, handlesLayer);
   stageEl.appendChild(contentEl);
 
   toolbarEl = document.createElement('div');
@@ -305,12 +651,17 @@ function ensureDom(): void {
   selectToolBtn = document.createElement('button');
   selectToolBtn.type = 'button';
   selectToolBtn.className = 'nplb-tool-btn';
-  selectToolBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M5 3.5 14.5 10.6 10.2 11.4 12.2 16 10.1 16.9 8.1 12.3 5 15.2z"/></svg>';
+  selectToolBtn.innerHTML = iconSvg('tool-select', 18);
 
   rectToolBtn = document.createElement('button');
   rectToolBtn.type = 'button';
   rectToolBtn.className = 'nplb-tool-btn active';
-  rectToolBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3.5" y="4.5" width="13" height="11" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  rectToolBtn.innerHTML = iconSvg('tool-rect', 18);
+
+  cropToolBtn = document.createElement('button');
+  cropToolBtn.type = 'button';
+  cropToolBtn.className = 'nplb-tool-btn';
+  cropToolBtn.innerHTML = iconSvg('tool-crop', 18);
 
   const divider1 = document.createElement('span');
   divider1.className = 'nplb-divider';
@@ -326,7 +677,7 @@ function ensureDom(): void {
   const colorLabel = document.createElement('span');
   colorLabel.className = 'nplb-color-label';
   colorBtn.append(colorDot, colorLabel);
-  colorBtn.insertAdjacentHTML('beforeend', '<svg class="nplb-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M2.6 4.4 6 7.8 9.4 4.4"/></svg>');
+  colorBtn.insertAdjacentHTML('beforeend', iconSvg('chevron-down-sm', { size: 11, className: 'nplb-caret' }));
 
   colorPopover = document.createElement('div');
   colorPopover.className = 'nplb-color-popover';
@@ -349,9 +700,18 @@ function ensureDom(): void {
   deleteBtn.type = 'button';
   deleteBtn.className = 'nplb-tool-btn nplb-delete-btn';
   deleteBtn.disabled = true;
-  deleteBtn.innerHTML = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6m-6 0 .6 9.2a1.2 1.2 0 0 0 1.2 1.1h4.4a1.2 1.2 0 0 0 1.2-1.1L14 6"/></svg>';
+  deleteBtn.innerHTML = iconSvg('trash', 17);
 
-  toolbarEl.append(selectToolBtn, rectToolBtn, divider1, colorWrap, divider2, deleteBtn);
+  const divider3 = document.createElement('span');
+  divider3.className = 'nplb-divider';
+
+  applyBtn = document.createElement('button');
+  applyBtn.type = 'button';
+  applyBtn.className = 'nplb-apply-btn';
+  applyBtn.disabled = true;
+  applyBtn.innerHTML = iconSvg('check', 16) + '<span class="nplb-apply-label"></span>';
+
+  toolbarEl.append(selectToolBtn, rectToolBtn, cropToolBtn, divider1, colorWrap, divider2, deleteBtn, divider3, applyBtn);
   overlay.append(stageEl, toolbarEl);
   document.body.appendChild(overlay);
 
@@ -363,17 +723,9 @@ function ensureDom(): void {
     e.preventDefault();
   });
 
-  selectToolBtn.addEventListener('click', () => {
-    currentTool = 'select';
-    hideColorPopover();
-    updateToolbarState();
-  });
-
-  rectToolBtn.addEventListener('click', () => {
-    currentTool = 'rect';
-    hideColorPopover();
-    updateToolbarState();
-  });
+  selectToolBtn.addEventListener('click', () => setTool('select'));
+  rectToolBtn.addEventListener('click', () => setTool('rect'));
+  cropToolBtn.addEventListener('click', () => setTool('crop'));
 
   colorBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -392,7 +744,7 @@ function ensureDom(): void {
       if (rectTarget) {
         rectTarget.color = hex;
         renderOverlay();
-        void persistRects();
+        void persistAnnotations();
       }
     }
     hideColorPopover();
@@ -402,6 +754,11 @@ function ensureDom(): void {
   deleteBtn.addEventListener('click', () => {
     hideColorPopover();
     deleteSelectedRect();
+  });
+
+  applyBtn.addEventListener('click', () => {
+    hideColorPopover();
+    void applyEditsToImage();
   });
 
   stage.addEventListener('pointerdown', (e) => {
@@ -424,6 +781,50 @@ function ensureDom(): void {
     if (e.button !== 0) return;
 
     const targetEl = e.target instanceof Element ? e.target : null;
+
+    if (currentTool === 'crop') {
+      const cropHandleEl = targetEl?.closest<HTMLElement>('[data-crop-handle]');
+      if (cropHandleEl) {
+        e.preventDefault();
+        const cur = activeSession.crop ? { ...activeSession.crop } : { x: 0, y: 0, w: 1, h: 1 };
+        interaction = {
+          mode: 'crop-resize',
+          handle: cropHandleEl.dataset.cropHandle || '',
+          orig: cur
+        };
+        stage.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      const insideContent = e.target instanceof Node && content.contains(e.target);
+      if (!insideContent) {
+        setTool('rect');
+        return;
+      }
+
+      const pt = clientToNormalized(e.clientX, e.clientY);
+      const cur = activeSession.crop;
+      if (cur && pt.x >= cur.x && pt.x <= cur.x + cur.w && pt.y >= cur.y && pt.y <= cur.y + cur.h) {
+        e.preventDefault();
+        interaction = {
+          mode: 'crop-move',
+          startPt: pt,
+          orig: { ...cur },
+          moved: false
+        };
+        stage.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      e.preventDefault();
+      const prevCrop = cur ? { ...cur } : null;
+      activeSession.crop = { x: pt.x, y: pt.y, w: 0, h: 0 };
+      interaction = { mode: 'crop-draw', anchor: pt, prevCrop };
+      stage.setPointerCapture(e.pointerId);
+      renderOverlay();
+      return;
+    }
+
     const handleEl = targetEl?.closest<HTMLElement>('.nplb-handle');
     if (handleEl && selectedId) {
       const target = activeSession.rects.find((r) => r.id === selectedId);
@@ -533,6 +934,46 @@ function ensureDom(): void {
 
     const pt = clientToNormalized(e.clientX, e.clientY);
 
+    if (interaction.mode === 'crop-draw') {
+      const x1 = Math.min(interaction.anchor.x, pt.x);
+      const y1 = Math.min(interaction.anchor.y, pt.y);
+      const x2 = Math.max(interaction.anchor.x, pt.x);
+      const y2 = Math.max(interaction.anchor.y, pt.y);
+      activeSession.crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      renderOverlay();
+      return;
+    }
+
+    if (interaction.mode === 'crop-move') {
+      const dx = pt.x - interaction.startPt.x;
+      const dy = pt.y - interaction.startPt.y;
+      if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001) interaction.moved = true;
+      activeSession.crop = {
+        x: clamp(interaction.orig.x + dx, 0, 1 - interaction.orig.w),
+        y: clamp(interaction.orig.y + dy, 0, 1 - interaction.orig.h),
+        w: interaction.orig.w,
+        h: interaction.orig.h
+      };
+      renderOverlay();
+      return;
+    }
+
+    if (interaction.mode === 'crop-resize') {
+      const { orig, handle } = interaction;
+      const minSpan = 0.02;
+      let left = orig.x;
+      let top = orig.y;
+      let right = orig.x + orig.w;
+      let bottom = orig.y + orig.h;
+      if (handle.includes('w')) left = clamp(pt.x, 0, right - minSpan);
+      if (handle.includes('e')) right = clamp(pt.x, left + minSpan, 1);
+      if (handle.includes('n')) top = clamp(pt.y, 0, bottom - minSpan);
+      if (handle.includes('s')) bottom = clamp(pt.y, top + minSpan, 1);
+      activeSession.crop = { x: left, y: top, w: right - left, h: bottom - top };
+      renderOverlay();
+      return;
+    }
+
     if (interaction.mode === 'draw') {
       const x1 = Math.min(interaction.anchor.x, pt.x);
       const y1 = Math.min(interaction.anchor.y, pt.y);
@@ -584,10 +1025,40 @@ function ensureDom(): void {
       }
     } catch { /* ignore */ }
 
+    if (done.mode === 'crop-draw') {
+      const c = activeSession.crop;
+      const cropPxW = c ? c.w * baseW * scale : 0;
+      const cropPxH = c ? c.h * baseH * scale : 0;
+      if (!c || (cropPxW < 10 && cropPxH < 10)) {
+        activeSession.crop = done.prevCrop;
+        renderOverlay();
+      } else {
+        activeSession.crop = normalizeCrop(c);
+        renderOverlay();
+        void persistAnnotations();
+      }
+      return;
+    }
+
+    if (done.mode === 'crop-move' && done.moved) {
+      activeSession.crop = normalizeCrop(activeSession.crop);
+      renderOverlay();
+      void persistAnnotations();
+      return;
+    }
+
+    if (done.mode === 'crop-resize') {
+      activeSession.crop = normalizeCrop(activeSession.crop);
+      renderOverlay();
+      void persistAnnotations();
+      return;
+    }
+
     if (done.mode === 'draw') {
       const minPx = 6;
-      const rectPxW = done.rect.w * baseW * scale;
-      const rectPxH = done.rect.h * baseH * scale;
+      const vc = activeViewCrop();
+      const rectPxW = (done.rect.w / (vc ? vc.w : 1)) * baseW * scale;
+      const rectPxH = (done.rect.h / (vc ? vc.h : 1)) * baseH * scale;
       if (rectPxW < minPx && rectPxH < minPx) {
         const idx = activeSession.rects.indexOf(done.rect);
         if (idx >= 0) activeSession.rects.splice(idx, 1);
@@ -595,12 +1066,12 @@ function ensureDom(): void {
         renderOverlay();
       } else {
         renderOverlay();
-        void persistRects();
+        void persistAnnotations();
       }
     } else if (done.mode === 'move' && done.moved) {
-      void persistRects();
+      void persistAnnotations();
     } else if (done.mode === 'resize') {
-      void persistRects();
+      void persistAnnotations();
     }
   }
 
@@ -635,6 +1106,8 @@ function ensureDom(): void {
       e.stopPropagation();
       if (popover && !popover.hidden) {
         hideColorPopover();
+      } else if (currentTool === 'crop') {
+        setTool('rect');
       } else if (selectedId) {
         selectedId = null;
         renderOverlay();
@@ -643,8 +1116,14 @@ function ensureDom(): void {
       }
       return;
     }
+    if (e.key === 'Enter' && currentTool === 'crop') {
+      e.preventDefault();
+      e.stopPropagation();
+      setTool('rect');
+      return;
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selectedId) {
+      if ((currentTool === 'crop' && activeSession?.crop) || selectedId) {
         e.preventDefault();
         e.stopPropagation();
         deleteSelectedRect();
@@ -654,15 +1133,21 @@ function ensureDom(): void {
 }
 
 function refreshToolbarLabels(): void {
-  if (!toolbarEl || !selectToolBtn || !rectToolBtn || !deleteBtn || !colorBtn) return;
+  if (!toolbarEl || !selectToolBtn || !rectToolBtn || !cropToolBtn || !deleteBtn || !colorBtn || !applyBtn) return;
   selectToolBtn.title = t('annotate.selectTool');
   selectToolBtn.setAttribute('aria-label', t('annotate.selectTool'));
   rectToolBtn.title = t('annotate.rectTool');
   rectToolBtn.setAttribute('aria-label', t('annotate.rectTool'));
+  cropToolBtn.title = t('annotate.cropTool');
+  cropToolBtn.setAttribute('aria-label', t('annotate.cropTool'));
   deleteBtn.title = t('annotate.deleteBox');
   deleteBtn.setAttribute('aria-label', t('annotate.deleteBox'));
   const label = colorBtn.querySelector('.nplb-color-label');
   if (label) label.textContent = t('annotate.borderColor');
+  applyBtn.title = t('annotate.applyEditsTitle');
+  applyBtn.setAttribute('aria-label', t('annotate.applyEdits'));
+  const applyLabel = applyBtn.querySelector('.nplb-apply-label');
+  if (applyLabel) applyLabel.textContent = t('annotate.applyEdits');
 }
 
 export async function openNoteImageLightbox({
@@ -671,6 +1156,7 @@ export async function openNoteImageLightbox({
   file,
   fullPath,
   rects = [],
+  crop = null,
   onChange = null
 }: NoteImageLightboxOptions): Promise<void> {
   if (!fullPath) return;
@@ -679,6 +1165,7 @@ export async function openNoteImageLightbox({
 
   selectedId = null;
   interaction = null;
+  if (currentTool === 'crop') currentTool = 'rect';
   hideColorPopover();
 
   activeSession = {
@@ -687,6 +1174,7 @@ export async function openNoteImageLightbox({
     file,
     fullPath,
     rects: Array.isArray(rects) ? rects.map((r) => ({ ...r })) : [],
+    crop: normalizeCrop(crop),
     onChange
   };
 
@@ -696,7 +1184,7 @@ export async function openNoteImageLightbox({
       fitToViewport();
       renderOverlay();
     };
-    imgEl.src = mediaUrl(fullPath);
+    imgEl.src = `${mediaUrl(fullPath)}?v=${Date.now()}`;
     if (imgEl.complete && imgEl.naturalWidth > 0) {
       fitToViewport();
     }
@@ -706,13 +1194,20 @@ export async function openNoteImageLightbox({
 
   try {
     const res = await bridgeClient.notepadLoadImageAnnotations(rootDir, notePath, file || fullPath);
-    if (res.ok && Array.isArray(res.rects) && activeSession && activeSession.fullPath === fullPath) {
-      activeSession.rects = res.rects.map((r) => ({ ...r }));
+    if (res.ok && activeSession && activeSession.fullPath === fullPath) {
+      activeSession.rects = Array.isArray(res.rects) ? res.rects.map((r) => ({ ...r })) : [];
+      activeSession.crop = normalizeCrop(res.crop);
+      fitToViewport();
       renderOverlay();
-      if (typeof onChange === 'function') onChange(activeSession.rects.map((r) => ({ ...r })));
+      if (typeof onChange === 'function') {
+        onChange({
+          rects: activeSession.rects.map((r) => ({ ...r })),
+          crop: activeSession.crop ? { ...activeSession.crop } : null
+        });
+      }
     }
   } catch {
-    // Use cached rects.
+    // Use cached rects & crop.
   }
 }
 

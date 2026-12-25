@@ -45,13 +45,13 @@ flowchart TB
 | `media.ts` + `media/` | 音视频播放、字幕轨（`subtitles.ts`）与阅读布局（`video-layout.ts`） |
 | `lyrics.ts` + `lyrics/` | 歌词与字幕阅读、词典查词（`dictionary-card.ts`）与跟读（`sentence-repeat.ts`） |
 | `notepad.ts` + `notepad/` | 目录树、块编辑器（`editor.ts`）、历史（`history.ts`）、剪贴板（`clipboard.ts`）、代码块（`code-block.ts`）、标签（`tabs.ts`） |
-| `notepad-popup.ts` / `note-lightbox.ts` | 独立笔记小窗入口 / 笔记图片标注灯箱 |
-| `settings.ts` / `palette.ts` / `theme.ts` / `keybindings*.ts` / `i18n.ts` / `modal.ts` | 设置、命令面板、主题、快捷键、多语言与弹窗栈（`modules/modal`） |
+| `notepad-popup.ts` / `quick-note.ts` / `note-lightbox.ts` | 独立笔记小窗入口 / 全局 `Alt+M` 快速笔记悬浮窗 / 笔记图片标注灯箱 |
+| `settings.ts` / `palette.ts` / `theme.ts` / `keybindings*.ts` / `i18n.ts` / `modal.ts` | 设置、命令面板、主题、快捷键、多语言、弹窗栈与统一右键菜单（`modules/modal`） |
 
 ### 后端（`src/`）
 | 路径 | 职责 |
 |---|---|
-| `src/MainWindow` / `src/NotepadWindow` / `src/NoteTabBarController` | 窗口宿主、标题栏标签页与跨窗消息广播 |
+| `src/MainWindow` / `src/NotepadWindow` / `src/QuickNoteWindow` / `src/GlobalHotkey.cs` / `src/NoteTabBarController` | 窗口宿主、全局快速笔记热键与悬浮窗、标题栏标签页与跨窗消息广播 |
 | `src/Host/FileBridge.cs` | 暴露给 WebView2 的宿主接口 |
 | `src/Host/NotepadStore*.cs` | 笔记读写、解析、资产与剪贴板 |
 | `src/Host/MediaServer.cs` / `ThumbCache.cs` | 本地文件流与缩略图服务（`media.local`） |

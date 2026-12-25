@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import {
-  bridge, ui, screen, state, videoPictureOpen, samePath, esc
+  bridge, ui, screen, state, currentTrack, videoPictureOpen, samePath, esc
 } from '../state.js';
 import { renderSubtitleReader } from '../lyrics.js';
 import type { MediaTrackMeta, SubtitlesResponse, SubtitleTrack } from '../types/bridge.js';
@@ -29,6 +29,19 @@ export function defaultSubtitleKey(tracks: SubtitleTrack[]): string {
   if (srt) return srt.key;
   const ass = tracks.find((item) => item.source === 'ass');
   return ass ? ass.key : '';
+}
+
+export function hasActiveSubtitles(): boolean {
+  return state.subtitleTracks.length > 0 && (!!state.subtitleChoice || !!state.secondarySubtitleChoice);
+}
+
+export function syncVideoSubtitleBelowLayout(): void {
+  const open = state.view === 'lyrics' && state.queue.kind === 'video' && !!currentTrack();
+  const reading = open && state.subtitleReading;
+  ui.viewLyrics.classList.toggle(
+    'sub-below',
+    open && !reading && !!state.videoSubtitleBelow && hasActiveSubtitles()
+  );
 }
 
 export function applySubtitleChoices(
@@ -69,9 +82,13 @@ export function applySubtitleChoices(
     state.videoResume.secondarySubtitleKey = state.secondarySubtitleChoice;
   }
   if (tracks.length === 0 && state.subtitleReading) state.subtitleReading = false;
+  syncVideoSubtitleBelowLayout();
   if (state.view === 'lyrics' && state.queue.kind === 'video') {
     if (state.subtitleReading) renderSubtitleReader();
-    else updateCue();
+    else {
+      updateCue();
+      positionCueLine();
+    }
   }
   onRenderTransport();
 }
@@ -103,7 +120,7 @@ export function clearCueLine(): void {
 
 export function positionCueLine(): void {
   if (!videoPictureOpen()) return;
-  if (state.videoSubtitleBelow) {
+  if (state.videoSubtitleBelow && hasActiveSubtitles()) {
     ui.cueLine.style.top = '';
     ui.cueLine.style.bottom = '';
     return;

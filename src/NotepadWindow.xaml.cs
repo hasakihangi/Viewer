@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Viwer.Host;
 
@@ -17,6 +18,9 @@ public partial class NotepadWindow : Window
     private static extern int GetSystemMetrics(int nIndex);
 
     private static readonly Dictionary<string, NotepadWindow> OpenById = new(StringComparer.Ordinal);
+    private static readonly List<NotepadWindow> OpenOrder = new();
+    private static bool _isShuttingDown;
+    private static DispatcherTimer? _saveTimer;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -25,28 +29,53 @@ public partial class NotepadWindow : Window
     private readonly string _windowId = Guid.NewGuid().ToString("N")[..12];
     private readonly string _rootDir;
     private readonly List<string> _initialPaths;
+    private readonly string _initialActivePath;
     private readonly NoteTabBarController _tabBar;
     private string _sidebarSide;
     private bool _sidebarHidden;
 
-    private NotepadWindow(string rootDir, List<string> initialPaths, Point? positionDip)
+    private NotepadWindow(
+        string rootDir,
+        List<string> initialPaths,
+        Point? positionDip,
+        string? initialActivePath = null,
+        SavedNotepadWindow? saved = null)
     {
         _rootDir = Path.GetFullPath(rootDir);
         _initialPaths = initialPaths;
-        _sidebarSide = SettingsStore.ReadSidebarSide();
-        _sidebarHidden = false;
+        _initialActivePath = !string.IsNullOrWhiteSpace(initialActivePath)
+            && initialPaths.Any(p => string.Equals(p, initialActivePath, StringComparison.OrdinalIgnoreCase))
+            ? initialActivePath
+            : initialPaths[0];
+        _sidebarSide = saved != null
+            ? (saved.SidebarSide == "right" ? "right" : "left")
+            : SettingsStore.ReadSidebarSide();
+        _sidebarHidden = saved?.SidebarHidden == true;
 
         InitializeComponent();
         _tabBar = new NoteTabBarController(this, Browser, TitleBarBorder, NoteTabsScroll, NoteTabsPanel, closeWhenEmpty: true);
 
-        if (positionDip.HasValue)
+        if (saved != null)
+        {
+            SettingsStore.ApplyWindowBounds(
+                this,
+                saved.Left,
+                saved.Top,
+                saved.Width,
+                saved.Height,
+                saved.Maximized,
+                fallbackWidth: 860,
+                fallbackHeight: 620);
+            Topmost = saved.Topmost;
+        }
+        else if (positionDip.HasValue)
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = Math.Max(SystemParameters.VirtualScreenLeft, positionDip.Value.X - 120);
             Top = Math.Max(SystemParameters.VirtualScreenTop, positionDip.Value.Y - 16);
         }
 
-        Title = GetDisplayTitle(_initialPaths[0]) + " - Note Pad";
+        Title = GetDisplayTitle(_initialActivePath) + " - Note Pad";
         UpdateSidebarButtonState();
         UpdateTopmostButtonState();
         ApplyThemeChrome(ThemeStore.GetCurrent());
@@ -54,7 +83,14 @@ public partial class NotepadWindow : Window
         AppIcon.ApplyTo(this);
         RefreshLocalizedText();
 
-        StateChanged += (_, _) => UpdateWindowChromeState();
+        StateChanged += (_, _) =>
+        {
+            UpdateWindowChromeState();
+            ScheduleSaveAllOpenWindows();
+        };
+        LocationChanged += (_, _) => ScheduleSaveAllOpenWindows();
+        SizeChanged += (_, _) => ScheduleSaveAllOpenWindows();
+        _tabBar.TabsChanged += ScheduleSaveAllOpenWindows;
         AppIcon.Changed += OnAppIconChanged;
         Localizer.Changed += OnLanguageChanged;
         ThemeStore.ThemeChanged += OnThemeChanged;
@@ -65,7 +101,12 @@ public partial class NotepadWindow : Window
             Localizer.Changed -= OnLanguageChanged;
             ThemeStore.ThemeChanged -= OnThemeChanged;
             NotepadStore.NoteChanged -= OnNoteChanged;
+            NotepadStore.TreeChanged -= OnTreeChanged;
+            _tabBar.TabsChanged -= ScheduleSaveAllOpenWindows;
             OpenById.Remove(_windowId);
+            OpenOrder.Remove(this);
+            if (!_isShuttingDown)
+                SaveAllOpenWindowsNow();
         };
     }
 
@@ -94,6 +135,20 @@ public partial class NotepadWindow : Window
         if (string.IsNullOrWhiteSpace(rootDir) || targetPaths == null || targetPaths.Count == 0)
             return;
 
+        var valid = FilterValidPaths(targetPaths);
+        if (valid.Count == 0)
+            return;
+
+        var win = new NotepadWindow(rootDir, valid, positionDip);
+        OpenById[win._windowId] = win;
+        OpenOrder.Add(win);
+        win.Show();
+        win.Activate();
+        ScheduleSaveAllOpenWindows();
+    }
+
+    private static List<string> FilterValidPaths(IReadOnlyList<string> targetPaths)
+    {
         var valid = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in targetPaths)
@@ -110,14 +165,89 @@ public partial class NotepadWindow : Window
                 continue;
             valid.Add(fullTarget);
         }
+        return valid;
+    }
 
-        if (valid.Count == 0)
+    public static void RestoreSavedWindows()
+    {
+        var savedList = SettingsStore.ReadNotepadWindows();
+        if (savedList.Count == 0)
             return;
 
-        var win = new NotepadWindow(rootDir, valid, positionDip);
-        OpenById[win._windowId] = win;
-        win.Show();
-        win.Activate();
+        foreach (var saved in savedList)
+        {
+            if (string.IsNullOrWhiteSpace(saved.RootDir) || !Directory.Exists(saved.RootDir))
+                continue;
+            var valid = FilterValidPaths(saved.Tabs);
+            if (valid.Count == 0)
+                continue;
+
+            var active = !string.IsNullOrWhiteSpace(saved.ActivePath)
+                ? valid.FirstOrDefault(p => string.Equals(p, saved.ActivePath, StringComparison.OrdinalIgnoreCase)) ?? valid[0]
+                : valid[0];
+
+            var win = new NotepadWindow(saved.RootDir, valid, positionDip: null, initialActivePath: active, saved: saved);
+            OpenById[win._windowId] = win;
+            OpenOrder.Add(win);
+            win.Show();
+        }
+    }
+
+    private SavedNotepadWindow CaptureState()
+    {
+        var source = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : RestoreBounds;
+        var currentTabs = _tabBar.TabPaths;
+        var tabs = currentTabs.Count > 0 ? currentTabs.ToList() : _initialPaths.ToList();
+        var active = !string.IsNullOrWhiteSpace(_tabBar.ActiveTabPath) ? _tabBar.ActiveTabPath : _initialActivePath;
+        var rootDir = !string.IsNullOrWhiteSpace(_tabBar.RootDir) ? _tabBar.RootDir : _rootDir;
+        return new SavedNotepadWindow(
+            RootDir: rootDir,
+            Tabs: tabs,
+            ActivePath: active,
+            Left: source.Left,
+            Top: source.Top,
+            Width: Math.Max(MinWidth, source.Width),
+            Height: Math.Max(MinHeight, source.Height),
+            Maximized: WindowState == WindowState.Maximized,
+            Topmost: Topmost,
+            SidebarSide: _sidebarSide,
+            SidebarHidden: _sidebarHidden);
+    }
+
+    public static void SaveAllOpenWindowsNow()
+    {
+        _saveTimer?.Stop();
+        var snapshots = OpenOrder
+            .Where(w => w.IsLoaded || OpenById.ContainsKey(w._windowId))
+            .Select(w => w.CaptureState())
+            .ToList();
+        SettingsStore.SaveNotepadWindows(snapshots);
+    }
+
+    public static void BeginShutdownAndSave()
+    {
+        _isShuttingDown = true;
+        SaveAllOpenWindowsNow();
+    }
+
+    private static void ScheduleSaveAllOpenWindows()
+    {
+        if (_isShuttingDown)
+            return;
+        if (_saveTimer == null)
+        {
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _saveTimer.Tick += (_, _) =>
+            {
+                _saveTimer.Stop();
+                if (!_isShuttingDown)
+                    SaveAllOpenWindowsNow();
+            };
+        }
+        _saveTimer.Stop();
+        _saveTimer.Start();
     }
 
     public static bool SetTopmostById(string windowId, bool topmost)
@@ -127,6 +257,7 @@ public partial class NotepadWindow : Window
 
         win.Topmost = topmost;
         win.UpdateTopmostButtonState();
+        ScheduleSaveAllOpenWindows();
         return true;
     }
 
@@ -251,6 +382,7 @@ public partial class NotepadWindow : Window
     {
         _sidebarSide = _sidebarSide == "right" ? "left" : "right";
         UpdateSidebarButtonState();
+        ScheduleSaveAllOpenWindows();
         if (Browser.CoreWebView2 == null)
             return;
         var json = JsonSerializer.Serialize(new { type = "sidebarSideChanged", side = _sidebarSide }, JsonOptions);
@@ -262,6 +394,7 @@ public partial class NotepadWindow : Window
         e.Handled = true;
         _sidebarHidden = !_sidebarHidden;
         UpdateSidebarButtonState();
+        ScheduleSaveAllOpenWindows();
         if (Browser.CoreWebView2 == null)
             return;
         var json = JsonSerializer.Serialize(new { type = "sidebarVisibilityChanged", hidden = _sidebarHidden }, JsonOptions);
@@ -272,6 +405,7 @@ public partial class NotepadWindow : Window
     {
         Topmost = !Topmost;
         UpdateTopmostButtonState();
+        ScheduleSaveAllOpenWindows();
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e)
@@ -331,9 +465,11 @@ public partial class NotepadWindow : Window
             core.WebMessageReceived += OnWebMessage;
             core.AddHostObjectToScript("bridge", new FileBridge());
             NotepadStore.NoteChanged += OnNoteChanged;
+            NotepadStore.TreeChanged += OnTreeChanged;
 
             var tabParams = string.Concat(_initialPaths.Select(p => $"&tab={Uri.EscapeDataString(p)}"));
-            var url = $"https://app.local/index.html?mode=notepad&windowId={Uri.EscapeDataString(_windowId)}&root={Uri.EscapeDataString(_rootDir)}&note={Uri.EscapeDataString(_initialPaths[0])}{tabParams}&sidebarSide={Uri.EscapeDataString(_sidebarSide)}";
+            var sidebarHiddenParam = _sidebarHidden ? "&sidebarHidden=1" : "";
+            var url = $"https://app.local/index.html?mode=notepad&windowId={Uri.EscapeDataString(_windowId)}&root={Uri.EscapeDataString(_rootDir)}&note={Uri.EscapeDataString(_initialActivePath)}{tabParams}&sidebarSide={Uri.EscapeDataString(_sidebarSide)}{sidebarHiddenParam}";
             core.Navigate(url);
             Browser.Focus();
         }
@@ -400,6 +536,17 @@ public partial class NotepadWindow : Window
             if (Browser.CoreWebView2 == null)
                 return;
             var json = JsonSerializer.Serialize(new { type = "notepadExternalChange", notePath, sourceWindowId }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
+    }
+
+    private void OnTreeChanged()
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "notepadTreeChanged" }, JsonOptions);
             Browser.CoreWebView2.PostWebMessageAsJson(json);
         });
     }

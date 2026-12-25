@@ -222,6 +222,12 @@ notepad.moveFailed,移动失败,Move failed,移動に失敗しました
 notepad.menuPopout,在新窗口打开,Open in New Window,新しいウィンドウで開く
 notepad.menuPin,置顶,Pin,ピン留め
 notepad.menuUnpin,取消置顶,Unpin,ピン留め解除
+notepad.menuNewLinkedNote,新建链接笔记,New Linked Note,リンクノートを新規作成
+notepad.menuUnlink,解除链接,Unlink,リンク解除
+notepad.linkedToast,已链接两篇笔记,Notes linked,ノートをリンクしました
+notepad.unlinkedToast,已解除链接,Link removed,リンクを解除しました
+notepad.unlinkTitle,解除笔记链接,Unlink notes,ノートリンクを解除
+notepad.jumpLinkedPeerTitle,定位到链接的另一篇笔记,Jump to linked note,リンク先ノートへ移動
 notepad.menuCopyPath,复制路径,Copy Path,パスをコピー
 notepad.copiedPath,已复制路径,Path copied,パスをコピーしました
 notepad.menuReveal,在资源管理器打开,Reveal in Explorer,エクスプローラーで表示
@@ -291,6 +297,10 @@ annotate.selectTool,选择 / 移动,Select / Move,選択 / 移動
 annotate.rectTool,绘制矩形框,Draw Rectangle,四角形を描画
 annotate.borderColor,边框,Border,枠線
 annotate.deleteBox,删除选中框 (Delete),Delete Selected (Delete),選択枠を削除 (Delete)
+annotate.cropTool,裁剪图片,Crop Image,画像をトリミング
+annotate.resetCrop,重置裁剪,Reset Crop,トリミングをリセット
+annotate.applyEdits,应用修改,Apply Changes,変更を適用
+annotate.applyEditsTitle,将裁剪与标注写入原图并删除 .data.json,Bake crop & annotations into image and delete .data.json,トリミングと注釈を元画像に反映して .data.json を削除
 settings.defaultImageScale,默认图片倍率,Default Image Scale,デフォルト画像倍率
 pictures.closeLightbox,关闭,Close,閉じる
 pictures.defaultScaleTitle,默认图片倍率,Default image scale,デフォルト画像倍率
@@ -382,3 +392,19 @@ notepad.tableAddRow,添加一行,Add Row,行を追加
 notepad.tableAddCol,添加一列,Add Column,列を追加
 tray.show,显示主窗口,Show Viwer,Viwer を表示
 tray.exit,退出,Exit,終了
+kb.act.notepadNewNote,新建笔记,New note,新規ノート
+notepad.menuQuickNoteFolder,快速笔记文件夹…,Quick Note Folder…,クイックノートフォルダ…
+notepad.quickNoteFolderTitle,选择快速笔记文件夹,Select Quick Note Folder,クイックノートフォルダを選択
+notepad.quickNoteFolderPlaceholder,搜索文件夹…,Filter folders…,フォルダを検索…
+notepad.quickNoteFolderSet,已设快速笔记目录：{name},Quick note folder set: {name},クイックノートフォルダを設定：{name}
+notepad.quickNoteFolderCurrent,当前,Current,現在
+notepad.quickNoteRootLabel,根目录,Root,ルート
+notepad.quickNoteEmpty,请先在主窗口关联笔记文件夹,Link a notebook folder in the main window first,先にメインウィンドウでノートフォルダを関連付けてください
+notepad.quickNoteNoFolders,暂无可选文件夹,No folders available,選択可能なフォルダがありません
+notepad.newNoteTitle,新建笔记,New Note,新規ノート
+notepad.newNotePlaceholder,输入笔记标题,Enter note title,ノートタイトルを入力
+notepad.noteExists,同名笔记已存在,A note with that name already exists,同名のノートが既に存在します
+notepad.noteInvalid,笔记名称无效,Invalid note name,ノート名が無効です
+notepad.tableDeleteRows,删除所选 {n} 行,Delete {n} Rows,選択した {n} 行を削除
+notepad.tableDeleteCols,删除所选 {n} 列,Delete {n} Columns,選択した {n} 列を削除
+notepad.menuDeleteBatch,删除 ({n} 项),Delete ({n} items),削除 ({n} 件)

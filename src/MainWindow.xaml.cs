@@ -32,12 +32,15 @@ public partial class MainWindow : Window
     private bool _isExiting;
     private readonly TrayIcon _trayIcon;
     private readonly NoteTabBarController _tabBar;
+    private readonly GlobalHotkey _quickNoteHotkey;
 
     public MainWindow()
     {
         InitializeComponent();
         _tabBar = new NoteTabBarController(this, Browser, TitleBarBorder, NoteTabsScroll, NoteTabsPanel, closeWhenEmpty: false);
         _trayIcon = new TrayIcon(this, RestoreFromTray, ExitApplication);
+        _quickNoteHotkey = new GlobalHotkey(0x514E, QuickNoteWindow.Toggle);
+        SourceInitialized += (_, _) => _quickNoteHotkey.Attach(this);
         SettingsStore.RestoreWindow(this);
         _sidebarSide = SettingsStore.ReadSidebarSide();
         _sidebarHidden = SettingsStore.ReadSidebarHidden();
@@ -59,18 +62,23 @@ public partial class MainWindow : Window
             {
                 e.Cancel = true;
                 SettingsStore.SaveWindow(this);
+                NotepadWindow.SaveAllOpenWindowsNow();
                 Hide();
                 return;
             }
 
             if (Application.Current != null)
                 Application.Current.SessionEnding -= OnSessionEnding;
+            _quickNoteHotkey.Dispose();
+            QuickNoteWindow.Shutdown();
             _trayIcon.Dispose();
             AppIcon.Changed -= OnAppIconChanged;
             Localizer.Changed -= OnLanguageChanged;
             ThemeStore.ThemeChanged -= OnThemeChanged;
             DictionaryService.Changed -= OnDictionariesChanged;
             NotepadStore.NoteChanged -= OnNotepadChanged;
+            NotepadStore.TreeChanged -= OnNotepadTreeChanged;
+            NotepadWindow.BeginShutdownAndSave();
             NotepadWindow.CloseAll();
             SettingsStore.SaveWindow(this);
             SpeechService.Dispose();
@@ -348,12 +356,14 @@ public partial class MainWindow : Window
             core.AddHostObjectToScript("bridge", new FileBridge());
             DictionaryService.Changed += OnDictionariesChanged;
             NotepadStore.NoteChanged += OnNotepadChanged;
+            NotepadStore.TreeChanged += OnNotepadTreeChanged;
             DictionaryService.StartBootstrap();
             TagReader.CleanupOldCovers();
             _ = Task.Run(ThumbCache.Cleanup);
 
             core.Navigate("https://app.local/index.html");
             Browser.Focus();
+            NotepadWindow.RestoreSavedWindows();
         }
         catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or FileNotFoundException)
         {
@@ -584,6 +594,17 @@ public partial class MainWindow : Window
             if (Browser.CoreWebView2 == null)
                 return;
             var json = JsonSerializer.Serialize(new { type = "notepadExternalChange", notePath, sourceWindowId }, JsonOptions);
+            Browser.CoreWebView2.PostWebMessageAsJson(json);
+        });
+    }
+
+    private void OnNotepadTreeChanged()
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (Browser.CoreWebView2 == null)
+                return;
+            var json = JsonSerializer.Serialize(new { type = "notepadTreeChanged" }, JsonOptions);
             Browser.CoreWebView2.PostWebMessageAsJson(json);
         });
     }

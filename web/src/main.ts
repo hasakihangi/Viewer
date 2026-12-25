@@ -1,11 +1,12 @@
 import { loadStrings, applyI18n, t } from './i18n.js';
-import { bindModalStack, hasOpenModal } from './modal.js';
+import { iconSvg } from './icons.js';
+import { bindContextMenu, bindModalStack, hasOpenModal, hideContextMenu } from './modal.js';
 import {
   bridge, ui, audio, screen, state, hooks, isNotepadWindow, initialWindowNote,
   currentTrack, pageView, samePath, esc, saveNow, applySettings, markSettingsReady, applyVolume
 } from './state.js';
 import {
-  loadLyricsUiConfig, updateActiveLyric, hideCopyMenu, hideDictMenu, dismissWordCard,
+  loadLyricsUiConfig, updateActiveLyric, dismissWordCard,
   refreshDictPanelI18n,
   prepareDictionaries, onDictionariesChanged, prepareVoices, bindLyricsEvents,
   renderLyrics, renderSubtitleReader, applyBottomBarHidden, applyVideoReadingClarity, updateBottomLyrics,
@@ -27,10 +28,11 @@ import {
   importFolders, importVideoFolders, importImageFolders, importAutoFolders, hideMediaMenu, hideSubMenu, hideNowMenu, bindMediaEvents
 } from './media.js';
 import {
-  initNotepadView, saveNotepadNow, onExternalNoteChange, hideNotepadTreeMenu, bindNotepadEvents,
-  updateMainViewVisibility, refreshNotepadTree, handleNoteTabAction
+  initNotepadView, saveNotepadNow, onExternalNoteChange, onExternalTreeChange,
+  hideNotepadTreeMenu, bindNotepadEvents, updateMainViewVisibility, refreshNotepadTree,
+  handleNoteTabAction, promptNewNoteInCurrentFolder
 } from './notepad.js';
-import { ensureNoteTab, makeListTabPath, syncNoteTabs } from './notepad/tabs.js';
+import { ensureNoteTab, isAlbumTabPath, makeListTabPath, parseListTabPath, resolveCanonicalTabPath, syncNoteTabs } from './notepad/tabs.js';
 import type { NoteTabActionData } from './notepad/tabs.js';
 import {
   bindSettingsEvents, openSettings, refreshSettingsI18n
@@ -77,14 +79,17 @@ const mainWindow = window as MainViwerWindow;
 
 let resumeStamp = 0;
 
-function hideAllMenus(): void {
+function hideLegacyMenus(): void {
   hideImageMenu();
   hideMediaMenu();
   hideSubMenu();
-  hideCopyMenu();
-  hideDictMenu();
   hideNowMenu();
   hideNotepadTreeMenu();
+}
+
+function hideAllMenus(): void {
+  hideContextMenu();
+  hideLegacyMenus();
 }
 
 function renderSidebar(): void {
@@ -106,9 +111,9 @@ function renderSidebar(): void {
   if (state.mediaPlaylists.length === 0) {
     ui.playlistItems.innerHTML = `<p class="side-empty">${esc(t('sidebar.emptyPlaylists'))}</p>`;
   } else {
-    const noteIcon = '<svg class="pl-kind" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8.8 2v8.2a2.45 2.45 0 1 1-1.25-2.13V2h1.25zm0 .1c1.45.45 2.55 1.35 3.25 2.5l-1.05.65c-.55-.95-1.3-1.55-2.2-1.85V2.1z"/></svg>';
-    const filmIcon = '<svg class="pl-kind" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.4" y="3.3" width="13.2" height="9.4" rx="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/><path fill="currentColor" d="M6.7 6.15v3.7L10.6 8z"/></svg>';
-    const browseIcon = '<svg class="pl-kind" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M1.8 4.4A1.3 1.3 0 0 1 3.1 3.1h3l1.3 1.4h5.5a1.3 1.3 0 0 1 1.3 1.3v5.8a1.3 1.3 0 0 1-1.3 1.3H3.1a1.3 1.3 0 0 1-1.3-1.3V4.4z"/></svg>';
+    const noteIcon = iconSvg('music-note', { className: 'pl-kind' });
+    const filmIcon = iconSvg('video-film', { className: 'pl-kind' });
+    const browseIcon = iconSvg('folder-outline', { className: 'pl-kind' });
     ui.playlistItems.innerHTML = state.mediaPlaylists.map((list, index) => {
       const video = list.kind === 'video';
       const image = list.kind === 'image';
@@ -118,7 +123,7 @@ function renderSidebar(): void {
             ? page === 'pictures' && samePath(state.imageListPath, list.folderPath)
             : page === 'songs' && samePath(state.openFolder, list.folderPath));
       const icon = video ? filmIcon : (image ? browseIcon : noteIcon);
-      const grip = '<button type="button" class="pl-grip" draggable="true" data-pl-grip="' + index + '" aria-label="' + esc(t('sidebar.dragReorder')) + '" title="' + esc(t('sidebar.dragReorder')) + '"><svg viewBox="0 0 10 16" width="10" height="14" aria-hidden="true"><circle cx="3" cy="3.5" r="1.05" fill="currentColor"/><circle cx="7" cy="3.5" r="1.05" fill="currentColor"/><circle cx="3" cy="8" r="1.05" fill="currentColor"/><circle cx="7" cy="8" r="1.05" fill="currentColor"/><circle cx="3" cy="12.5" r="1.05" fill="currentColor"/><circle cx="7" cy="12.5" r="1.05" fill="currentColor"/></svg></button>';
+      const grip = '<button type="button" class="pl-grip" draggable="true" data-pl-grip="' + index + '" aria-label="' + esc(t('sidebar.dragReorder')) + '" title="' + esc(t('sidebar.dragReorder')) + '">' + iconSvg('grip', { width: 10, height: 14 }) + '</button>';
       return '<div class="side-row pl-row' + (active ? ' active' : '') + '" data-pl-index="' + index + '">' + grip + icon + '<button type="button" class="side-open' + (active ? ' active' : '') + '" data-playlist="' + index + '" title="' + esc(list.folderPath) + '">' + esc(list.name) + '</button><button type="button" class="icon-x" data-remove="' + index + '" aria-label="' + esc(t('sidebar.remove')) + '" title="' + esc(t('sidebar.removeTitle')) + '">×</button></div>';
     }).join('');
   }
@@ -240,7 +245,7 @@ function bindDrop(): void {
 
 function bindGlobalEvents(): void {
   ui.navPictures.addEventListener('click', async () => {
-    if (state.activeTagIds.length > 0 || state.albumPath || state.imageListPath) {
+    if (!state.dir || state.activeTagIds.length > 0 || state.albumPath || state.imageListPath) {
       await openPicturesHome();
     }
     showView('pictures');
@@ -259,9 +264,7 @@ function bindGlobalEvents(): void {
   document.addEventListener('pointerdown', (event) => {
     const target = event.target;
     if (!ui.imageMenu.hidden && (!(target instanceof Node) || !ui.imageMenu.contains(target))) hideImageMenu();
-    if (!ui.dictMenu.hidden && (!(target instanceof Node) || !ui.dictMenu.contains(target))) hideDictMenu();
     if (!ui.mediaMenu.hidden && (!(target instanceof Node) || !ui.mediaMenu.contains(target))) hideMediaMenu();
-    if (!ui.copyMenu.hidden && (!(target instanceof Node) || !ui.copyMenu.contains(target))) hideCopyMenu();
     if (!ui.nowMenu.hidden && (!(target instanceof Node) || !ui.nowMenu.contains(target))) hideNowMenu();
     if (!ui.subMenu.hidden && (!(target instanceof Node) || (!ui.subMenu.contains(target) && target !== ui.subBtn))) hideSubMenu();
     if (ui.notepadTreeMenu && !ui.notepadTreeMenu.hidden && (!(target instanceof Node) || !ui.notepadTreeMenu.contains(target))) hideNotepadTreeMenu();
@@ -273,7 +276,12 @@ function bindGlobalEvents(): void {
       const dir = matchesKeybinding(event, 'scrollUp') ? -1 : 1;
       let scroller: HTMLElement | null = null;
       if (state.lightbox && ui.lightboxNoteScroll && !ui.lightboxNotePane?.hidden) scroller = ui.lightboxNoteScroll;
-      else if (state.view === 'notepad') scroller = ui.notepadScroll;
+      else if (state.view === 'notepad') {
+        const activeInRight = !ui.notepadSecondaryPane?.hidden
+          && (ui.notepadSecondaryPane?.contains(document.activeElement)
+            || ui.notepadSecondaryPane?.matches(':hover'));
+        scroller = activeInRight ? ui.notepadScrollRight : ui.notepadScroll;
+      }
       else if (state.view === 'pictures' && !state.lightbox) scroller = ui.pictureScroll;
       else if (state.view === 'songs') scroller = ui.songsScroll;
       else if (state.view === 'videos') scroller = ui.videosScroll;
@@ -303,6 +311,16 @@ function bindGlobalEvents(): void {
       openKeybindingsPanel();
       return;
     }
+    if (
+      state.view === 'notepad'
+      && state.notepadRootDirectory
+      && state.notepadLastNotePath
+      && matchesKeybinding(event, 'notepadNewNote')
+    ) {
+      event.preventDefault();
+      promptNewNoteInCurrentFolder();
+      return;
+    }
     const typing = event.target instanceof HTMLInputElement
       || event.target instanceof HTMLTextAreaElement
       || (event.target instanceof HTMLElement && event.target.isContentEditable);
@@ -311,7 +329,7 @@ function bindGlobalEvents(): void {
         event.preventDefault();
         return;
       }
-      if (!ui.imageMenu.hidden || !ui.mediaMenu.hidden || !ui.copyMenu.hidden || !ui.dictMenu.hidden || !ui.subMenu.hidden || !ui.nowMenu.hidden) {
+      if (!ui.imageMenu.hidden || !ui.mediaMenu.hidden || !ui.subMenu.hidden || !ui.nowMenu.hidden) {
         event.preventDefault();
         hideAllMenus();
         return;
@@ -475,6 +493,10 @@ function bindGlobalEvents(): void {
       void onExternalNoteChange(data);
       return;
     }
+    if (data.type === 'notepadTreeChanged') {
+      void onExternalTreeChange();
+      return;
+    }
     if (
       data.type === 'noteTabSelect'
       || data.type === 'noteTabClose'
@@ -567,6 +589,7 @@ async function init(): Promise<void> {
   hooks.positionCueLine = positionCueLine;
   window.__viwerOpenSettings = openSettings;
   bindModalStack();
+  bindContextMenu(hideLegacyMenus);
 
   if (isNotepadWindow) {
     ui.app?.classList.add('notepad-window-mode');
@@ -625,20 +648,50 @@ async function init(): Promise<void> {
   if (settings && typeof settings === 'object') {
     applySettings(settings);
   }
+  const savedActiveTab = state.lastActiveTab;
   applyBottomBarHidden();
   applyVideoReadingClarity();
   markSettingsReady();
   renderSidebar();
-  void initNotepadView();
+
+  const hasSavedTabCandidate = !!savedActiveTab;
+  await initNotepadView({ skipAutoOpen: hasSavedTabCandidate });
   prepareDictionaries();
   void prepareVoices();
   renderTransport();
-  showView('pictures');
-  const start = state.lastPictureDirectory || await bridge.getPicturesFolder();
-  await Promise.all([
-    openDirectory(start, { record: true, fallback: true }),
-    restoreLastMedia()
-  ]);
+
+  const canonicalSavedTab = savedActiveTab ? resolveCanonicalTabPath(savedActiveTab) : '';
+  const canRestoreSavedTab = !!(
+    canonicalSavedTab
+    && state.notepadOpenTabs.some((p) => samePath(p, canonicalSavedTab) || samePath(p, savedActiveTab))
+  );
+
+  if (canRestoreSavedTab) {
+    const listInfo = parseListTabPath(canonicalSavedTab);
+    if (listInfo) {
+      await Promise.all([
+        hooks.openListTab?.(listInfo.kind, listInfo.folderPath),
+        restoreLastMedia()
+      ]);
+    } else if (isAlbumTabPath(canonicalSavedTab)) {
+      await Promise.all([
+        hooks.openAlbumByPath?.(canonicalSavedTab),
+        restoreLastMedia()
+      ]);
+    } else {
+      await Promise.all([
+        hooks.openNoteByPath?.(canonicalSavedTab),
+        restoreLastMedia()
+      ]);
+    }
+  } else {
+    showView('pictures');
+    const start = state.lastPictureDirectory || await bridge.getPicturesFolder();
+    await Promise.all([
+      openDirectory(start, { record: true, fallback: true }),
+      restoreLastMedia()
+    ]);
+  }
   requestAnimationFrame(tick);
 }
 

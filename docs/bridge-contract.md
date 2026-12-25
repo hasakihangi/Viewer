@@ -22,5 +22,5 @@
 
 ## 双向 WebMessage 事件
 
-- **WPF → 前端**：`themeChanged`、`languageChanged`、`openSettings`、`sidebarSideChanged`、`sidebarVisibilityChanged`、`dictionariesChanged`、`notepadExternalChange`、`noteTab*`、`foldersDropped`
-- **前端 → WPF**：`noteTabsChanged`、`noteTabDetached`、`htmlDrop`
+- **WPF → 前端**：`themeChanged`、`languageChanged`、`openSettings`、`sidebarSideChanged`、`sidebarVisibilityChanged`、`dictionariesChanged`、`notepadExternalChange`、`notepadTreeChanged`、`quickNoteShown`、`quickNoteWillHide`、`noteTab*`、`foldersDropped`
+- **前端 → WPF**：`noteTabsChanged`、`noteTabDetached`、`quickNoteHide`、`quickNoteStartDrag`、`htmlDrop`

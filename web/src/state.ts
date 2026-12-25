@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { iconSvg } from './icons.js';
 import { rawBridge } from './bridge.js';
 import { normalizeDictConfigs } from '../vendor/dict/index.js';
 import type { MediaTrackMeta } from './types/bridge.js';
@@ -24,6 +25,7 @@ export const initialWindowRoot = windowParams.get('root') || '';
 export const initialWindowNote = windowParams.get('note') || '';
 export const initialWindowTabs = windowParams.getAll('tab').filter(Boolean);
 export const initialWindowSidebarSide = windowParams.get('sidebarSide') || '';
+export const initialWindowSidebarHidden = windowParams.get('sidebarHidden') === '1';
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -51,8 +53,11 @@ export const ui = {
   notepadTreeMenu: byId('notepadTreeMenu'),
   npMenuPopout: byId<HTMLButtonElement>('npMenuPopout'),
   npMenuPin: byId<HTMLButtonElement>('npMenuPin'),
+  npMenuNewLinkedNote: byId<HTMLButtonElement>('npMenuNewLinkedNote'),
+  npMenuUnlink: byId<HTMLButtonElement>('npMenuUnlink'),
   npMenuNewNote: byId<HTMLButtonElement>('npMenuNewNote'),
   npMenuCopyToNewNote: byId<HTMLButtonElement>('npMenuCopyToNewNote'),
+  npMenuQuickNoteFolder: byId<HTMLButtonElement>('npMenuQuickNoteFolder'),
   npMenuNewFolder: byId<HTMLButtonElement>('npMenuNewFolder'),
   npMenuNewAlbum: byId<HTMLButtonElement>('npMenuNewAlbum'),
   npMenuCopyPath: byId<HTMLButtonElement>('npMenuCopyPath'),
@@ -202,8 +207,14 @@ export const ui = {
   inputModalCancel: byId<HTMLButtonElement>('inputModalCancel'),
   inputModalOk: byId<HTMLButtonElement>('inputModalOk'),
   viewNotepad: byId('viewNotepad'),
+  notepadPanes: byId('notepadPanes'),
+  notepadPrimaryPane: byId('notepadPrimaryPane'),
+  notepadSecondaryPane: byId('notepadSecondaryPane'),
   notepadTitle: byId<HTMLInputElement>('notepadTitle'),
   notepadStatus: byId('notepadStatus'),
+  notepadTitleRight: byId<HTMLInputElement>('notepadTitleRight'),
+  notepadStatusRight: byId('notepadStatusRight'),
+  notepadUnlinkBtn: byId<HTMLButtonElement>('notepadUnlinkBtn'),
   notepadSetup: byId('notepadSetup'),
   notepadLinkFolderBtn: byId<HTMLButtonElement>('notepadLinkFolderBtn'),
   notepadEmptyPick: byId('notepadEmptyPick'),
@@ -211,12 +222,15 @@ export const ui = {
   notepadScroll: byId('notepadScroll'),
   notepadEditor: byId('notepadEditor'),
   notepadTail: byId('notepadTail'),
+  notepadScrollRight: byId('notepadScrollRight'),
+  notepadEditorRight: byId('notepadEditorRight'),
+  notepadTailRight: byId('notepadTailRight'),
   notepadToast: byId('notepadToast')
 };
 
-export const playIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
-export const pauseIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
-export const folderSvg = '<svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path fill="#B9A89E" d="M3.5 7.2A2.2 2.2 0 0 1 5.7 5h3.2l1.7 1.8h7.7a2.2 2.2 0 0 1 2.2 2.2v8.3a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2V7.2z"/></svg>';
+export const playIcon = iconSvg('play', 18);
+export const pauseIcon = iconSvg('pause', 18);
+export const folderSvg = iconSvg('folder-solid', 36);
 export const modeOrder: readonly PlayMode[] = ['sequential', 'shuffle', 'single'];
 
 export function modeLabel(mode: PlayMode | string): string {
@@ -240,9 +254,11 @@ export const state: AppState = {
   lastPictureDirectory: '',
   notepadRootDirectory: '',
   notepadLastNotePath: '',
+  quickNoteFolder: '',
   notepadExpandedFolders: [],
   notepadPinnedNotes: {},
   notepadOpenTabs: [],
+  lastActiveTab: '',
   bottomBarHidden: false,
   sentenceRepeatCount: 3,
   sentenceRepeatSpan: 1,
@@ -464,6 +480,7 @@ export function positionPopup(el: HTMLElement, x: number, y: number): void {
 export function payload(): Record<string, unknown> {
   if (isNotepadWindow) {
     return {
+      quickNoteFolder: state.quickNoteFolder,
       notepadExpandedFolders: state.notepadExpandedFolders,
       notepadPinnedNotes: state.notepadPinnedNotes
     };
@@ -476,9 +493,11 @@ export function payload(): Record<string, unknown> {
     lastPictureDirectory: state.lastPictureDirectory,
     notepadRootDirectory: state.notepadRootDirectory,
     notepadLastNotePath: state.notepadLastNotePath,
+    quickNoteFolder: state.quickNoteFolder,
     notepadExpandedFolders: state.notepadExpandedFolders,
     notepadPinnedNotes: state.notepadPinnedNotes,
     notepadOpenTabs: state.notepadOpenTabs,
+    lastActiveTab: state.lastActiveTab,
     bottomBarHidden: state.bottomBarHidden,
     sentenceRepeatCount: state.sentenceRepeatCount,
     sentenceRepeatSpan: state.sentenceRepeatSpan,
@@ -561,6 +580,7 @@ export function applySettings(settings: Record<string, unknown>): void {
   state.lastPictureDirectory = typeof settings.lastPictureDirectory === 'string' ? settings.lastPictureDirectory : '';
   state.notepadRootDirectory = typeof settings.notepadRootDirectory === 'string' ? settings.notepadRootDirectory : '';
   state.notepadLastNotePath = typeof settings.notepadLastNotePath === 'string' ? settings.notepadLastNotePath : '';
+  state.quickNoteFolder = typeof settings.quickNoteFolder === 'string' ? settings.quickNoteFolder : '';
   state.notepadExpandedFolders = Array.isArray(settings.notepadExpandedFolders)
     ? [...new Set((settings.notepadExpandedFolders as unknown[]).filter((p): p is string => typeof p === 'string' && !!p.trim()).map((p) => p.trim()))]
     : [];
@@ -578,6 +598,7 @@ export function applySettings(settings: Record<string, unknown>): void {
   state.notepadOpenTabs = Array.isArray(settings.notepadOpenTabs)
     ? [...new Set((settings.notepadOpenTabs as unknown[]).filter((p): p is string => typeof p === 'string' && !!p.trim()).map((p) => p.trim()))]
     : [];
+  state.lastActiveTab = typeof settings.lastActiveTab === 'string' ? settings.lastActiveTab.trim() : '';
   state.bottomBarHidden = isNotepadWindow ? false : settings.bottomBarHidden === true;
   const rawRepCount = typeof settings.sentenceRepeatCount === 'number' && Number.isFinite(settings.sentenceRepeatCount)
     ? Math.round(settings.sentenceRepeatCount)
@@ -599,7 +620,7 @@ export function applySettings(settings: Record<string, unknown>): void {
   state.sidebarSide = isNotepadWindow
     ? (initialWindowSidebarSide === 'right' ? 'right' : (settings.sidebarSide === 'right' ? 'right' : 'left'))
     : (settings.sidebarSide === 'right' ? 'right' : 'left');
-  state.sidebarHidden = isNotepadWindow ? false : settings.sidebarHidden === true;
+  state.sidebarHidden = isNotepadWindow ? initialWindowSidebarHidden : settings.sidebarHidden === true;
   const rawScale = typeof settings.defaultImageScale === 'number' && Number.isFinite(settings.defaultImageScale)
     ? Math.round(settings.defaultImageScale * 10) / 10
     : 1;
@@ -631,8 +652,10 @@ export function applySettings(settings: Record<string, unknown>): void {
     if (initialWindowRoot) state.notepadRootDirectory = initialWindowRoot;
     const tabs = initialWindowTabs.length > 0 ? [...initialWindowTabs] : (initialWindowNote ? [initialWindowNote] : []);
     state.notepadOpenTabs = tabs;
-    const first = tabs[0] || initialWindowNote;
-    state.notepadLastNotePath = first && !/\.photo-album$/i.test(first) ? first : '';
+    const active = (initialWindowNote && tabs.some((p) => samePath(p, initialWindowNote)))
+      ? initialWindowNote
+      : (tabs[0] || initialWindowNote);
+    state.notepadLastNotePath = active && !/\.photo-album$/i.test(active) ? active : '';
   }
   state.mediaPlaylists = readMediaPlaylists(settings);
   state.enabledDictionaries = Array.isArray(settings.enabledDictionaries)

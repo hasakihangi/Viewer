@@ -1,7 +1,14 @@
 export type {
   ModalCloseReason,
   ModalEntry,
-  ModalStackOptions
+  ModalStackOptions,
+  ContextMenuActionItem,
+  ContextMenuSeparatorItem,
+  ContextMenuSubmenuItem,
+  ContextMenuItem,
+  ContextMenuShowOptions,
+  ContextMenuOptions
 } from './types.js';
 
 export { ModalStack } from './stack.js';
+export { ContextMenuManager } from './context-menu.js';

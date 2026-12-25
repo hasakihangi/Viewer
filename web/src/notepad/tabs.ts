@@ -1,5 +1,19 @@
-import { state, hooks, samePath, baseName, saveNow } from '../state.js';
+import { state, hooks, isNotepadWindow, samePath, baseName, saveNow, scheduleSave } from '../state.js';
+import type { NotepadLinkPair } from '../types/notepad.js';
 import { normPath } from './utils.js';
+
+let linkedPairResolver: ((notePath: string | null | undefined) => NotepadLinkPair | null) | null = null;
+
+export function setLinkedPairResolver(fn: ((notePath: string | null | undefined) => NotepadLinkPair | null) | null): void {
+  linkedPairResolver = fn;
+}
+
+export function resolveCanonicalTabPath(targetPath: string | null | undefined): string {
+  const raw = String(targetPath || '');
+  if (!raw || isListTabPath(raw) || isAlbumTabPath(raw)) return raw;
+  const pair = linkedPairResolver?.(raw);
+  return pair?.left || raw;
+}
 
 export interface ListTabInfo {
   kind: 'audio' | 'video' | 'image';
@@ -43,16 +57,26 @@ export function isListTabPath(targetPath: string | null | undefined): boolean {
   return !!parseListTabPath(targetPath);
 }
 
+function singleNoteTitle(targetPath: string): string {
+  return baseName(targetPath)
+    .replace(/\.photo-album$/i, '')
+    .replace(/\.txt$/i, '')
+    .replace(/\.note$/i, '');
+}
+
 function noteTabTitle(targetPath: string): string {
   const listInfo = parseListTabPath(targetPath);
   if (listInfo) {
     const hit = state.mediaPlaylists.find((item) => item.kind === listInfo.kind && samePath(item.folderPath, listInfo.folderPath));
     return hit?.name || baseName(listInfo.folderPath);
   }
-  return baseName(targetPath)
-    .replace(/\.photo-album$/i, '')
-    .replace(/\.txt$/i, '')
-    .replace(/\.note$/i, '');
+  if (!isAlbumTabPath(targetPath)) {
+    const pair = linkedPairResolver?.(targetPath);
+    if (pair?.left && pair?.right) {
+      return `${singleNoteTitle(pair.left)} | ${singleNoteTitle(pair.right)}`;
+    }
+  }
+  return singleNoteTitle(targetPath);
 }
 
 export function syncNoteTabs(): void {
@@ -71,11 +95,12 @@ export function syncNoteTabs(): void {
       filtered.push(p);
       continue;
     }
-    const n = normPath(p);
+    const canonical = resolveCanonicalTabPath(p);
+    const n = normPath(canonical);
     if (!n || seen.has(n)) continue;
     if (rootNorm && n !== rootNorm && !n.startsWith(rootNorm + '/')) continue;
     seen.add(n);
-    filtered.push(p);
+    filtered.push(canonical);
   }
   state.notepadOpenTabs = filtered;
   const tabs = filtered.map((p) => {
@@ -87,15 +112,17 @@ export function syncNoteTabs(): void {
         kind: `list-${listInfo.kind}`
       };
     }
+    const isAlbum = isAlbumTabPath(p);
+    const pair = !isAlbum ? linkedPairResolver?.(p) : null;
     return {
       path: p,
       title: noteTabTitle(p),
-      kind: isAlbumTabPath(p) ? 'album' : 'note'
+      kind: isAlbum ? 'album' : (pair ? 'linked-note' : 'note')
     };
   });
   let activePath = '';
   if (state.view === 'notepad') {
-    activePath = state.notepadLastNotePath || '';
+    activePath = resolveCanonicalTabPath(state.notepadLastNotePath || '');
   } else if (state.view === 'pictures' && state.activeTagIds.length === 0 && state.albumPath) {
     activePath = state.albumPath;
   } else if (state.view === 'pictures' && state.activeTagIds.length === 0 && state.imageListPath) {
@@ -104,6 +131,10 @@ export function syncNoteTabs(): void {
     activePath = makeListTabPath('audio', state.openFolder);
   } else if (state.view === 'videos' && state.videoOpenFolder) {
     activePath = makeListTabPath('video', state.videoOpenFolder);
+  }
+  if (!isNotepadWindow && !samePath(state.lastActiveTab, activePath)) {
+    state.lastActiveTab = activePath;
+    scheduleSave();
   }
   try {
     window.chrome?.webview?.postMessage(JSON.stringify({
@@ -120,8 +151,22 @@ export function syncNoteTabs(): void {
 export function ensureNoteTab(targetPath: string): boolean {
   if (!targetPath) return false;
   if (!Array.isArray(state.notepadOpenTabs)) state.notepadOpenTabs = [];
-  if (state.notepadOpenTabs.some((p) => samePath(p, targetPath))) return false;
-  state.notepadOpenTabs.push(targetPath);
+  const canonical = resolveCanonicalTabPath(targetPath);
+  const pair = !isListTabPath(canonical) && !isAlbumTabPath(canonical) ? linkedPairResolver?.(canonical) : null;
+  if (pair) {
+    const existingIdx = state.notepadOpenTabs.findIndex((p) => samePath(p, pair.left) || samePath(p, pair.right));
+    if (existingIdx >= 0) {
+      const changed = !samePath(state.notepadOpenTabs[existingIdx], canonical)
+        || state.notepadOpenTabs.filter((p) => samePath(p, pair.left) || samePath(p, pair.right)).length > 1;
+      state.notepadOpenTabs[existingIdx] = canonical;
+      state.notepadOpenTabs = state.notepadOpenTabs.filter(
+        (p, idx) => idx === existingIdx || (!samePath(p, pair.left) && !samePath(p, pair.right))
+      );
+      return changed;
+    }
+  }
+  if (state.notepadOpenTabs.some((p) => samePath(p, canonical))) return false;
+  state.notepadOpenTabs.push(canonical);
   return true;
 }
 

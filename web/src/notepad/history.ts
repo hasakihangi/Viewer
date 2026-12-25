@@ -24,11 +24,13 @@ export interface HistoryManagerDeps {
   isLoaded: () => boolean;
   getSelectedImage: () => NotepadBlockElement | null;
   getSelectedClose: () => NotepadBlockElement | null;
+  getSelectedDivider: () => NotepadBlockElement | null;
   currentBlock: () => NotepadBlockElement | null;
   getCaretOffsetIn: (block: HTMLElement) => number;
   renderBlocks: (blocks: NoteBlock[]) => void;
   selectImageBlock: (el: NotepadBlockElement | null) => void;
   selectCloseBlock: (el: NotepadBlockElement | null) => void;
+  selectDividerBlock: (el: NotepadBlockElement | null) => void;
   placeCaretAtOffset: (el: HTMLElement | null, charOffset: number) => void;
   focusBlock: (block: Element | null, fromBottom?: boolean) => void;
   scheduleSave: () => void;
@@ -73,11 +75,13 @@ export function createHistoryManager({
   isLoaded,
   getSelectedImage,
   getSelectedClose,
+  getSelectedDivider,
   currentBlock,
   getCaretOffsetIn,
   renderBlocks,
   selectImageBlock,
   selectCloseBlock,
+  selectDividerBlock,
   placeCaretAtOffset,
   focusBlock,
   scheduleSave
@@ -99,7 +103,8 @@ export function createHistoryManager({
         const file = el.dataset.file || '';
         const path = el.dataset.path || '';
         const rects = Array.isArray(el._rects) ? el._rects.map((r) => ({ ...r })) : [];
-        if (file) blocks.push({ type: 'image', file, path, rects });
+        const crop = el._crop ? { ...el._crop } : null;
+        if (file) blocks.push({ type: 'image', file, path, rects, crop });
       } else if (type === 'heading') {
         blocks.push({
           type: 'heading',
@@ -111,6 +116,8 @@ export function createHistoryManager({
           type: 'close',
           level: Number(el.dataset.level) || 1
         });
+      } else if (type === 'divider') {
+        blocks.push({ type: 'divider' });
       } else if (type === 'math') {
         blocks.push({
           type: 'math',
@@ -128,7 +135,8 @@ export function createHistoryManager({
         blocks.push({
           type: 'table',
           rows: extractTableRowsFromElement(el),
-          tabLevel: Number(el.dataset.tabLevel) || 0
+          tabLevel: Number(el.dataset.tabLevel) || 0,
+          syntax: el.dataset.syntax === 'md' ? 'md' : 'at'
         });
       } else {
         blocks.push({
@@ -151,6 +159,11 @@ export function createHistoryManager({
     if (selectedClose) {
       const idx = children.indexOf(selectedClose);
       if (idx >= 0) return { selectedCloseIndex: idx, blockIndex: idx, offset: 0 };
+    }
+    const selectedDivider = getSelectedDivider();
+    if (selectedDivider) {
+      const idx = children.indexOf(selectedDivider);
+      if (idx >= 0) return { selectedDividerIndex: idx, blockIndex: idx, offset: 0 };
     }
     const block = currentBlock();
     if (block) {
@@ -201,6 +214,8 @@ export function createHistoryManager({
         selectImageBlock(children[c.selectedImageIndex]);
       } else if (typeof c.selectedCloseIndex === 'number' && children[c.selectedCloseIndex]?.dataset.type === 'close') {
         selectCloseBlock(children[c.selectedCloseIndex]);
+      } else if (typeof c.selectedDividerIndex === 'number' && children[c.selectedDividerIndex]?.dataset.type === 'divider') {
+        selectDividerBlock(children[c.selectedDividerIndex]);
       } else if (typeof c.blockIndex === 'number' && c.blockIndex >= 0 && children[c.blockIndex]) {
         const target = children[c.blockIndex];
         if (target.dataset.type === 'text' || target.dataset.type === 'heading') {

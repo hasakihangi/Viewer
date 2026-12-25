@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { iconSvg } from './icons.js';
 import { pushModal, popModal } from './modal.js';
 import {
   bridge, ui, folderSvg, state, hooks, currentTrack,
@@ -121,10 +122,10 @@ interface PasteImagesResponse {
   paths?: string[];
 }
 
-const audioTileSvg = '<svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>';
-const videoTileSvg = '<svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path fill="currentColor" d="M10 8.8v6.4l5.4-3.2z"/></svg>';
-const videoPlayOverlaySvg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8.5 6.2v11.6L18 12z"/></svg>';
-const folderBadgeSvg = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3.5 7.2A2.2 2.2 0 0 1 5.7 5h3.2l1.7 1.8h7.7a2.2 2.2 0 0 1 2.2 2.2v8.3a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2V7.2z"/></svg>';
+const audioTileSvg = iconSvg('music-tile', 38);
+const videoTileSvg = iconSvg('video-tile', 38);
+const videoPlayOverlaySvg = iconSvg('play', 20);
+const folderBadgeSvg = iconSvg('folder-solid', 15);
 
 function fileExtBadge(name: string): string {
   const dot = name.lastIndexOf('.');

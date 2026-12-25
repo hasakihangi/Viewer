@@ -605,12 +605,20 @@
   cursor: default;
 }
 
+.nplb-stage[data-tool="crop"] .nplb-content {
+  cursor: crosshair;
+}
+
 .nplb-content {
   position: relative;
   transform-origin: center center;
   will-change: transform;
   box-shadow: 0 18px 54px rgba(0, 0, 0, 0.45);
   border-radius: 4px;
+}
+
+.nplb-content.is-cropped {
+  overflow: hidden;
 }
 
 .nplb-img {
@@ -622,13 +630,18 @@
   border-radius: 4px;
 }
 
-.nplb-svg {
+.nplb-svg,
+.nplb-crop-svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
   overflow: visible;
+}
+
+.nplb-crop-svg[hidden] {
+  display: none;
 }
 
 .nplb-handles {
@@ -653,6 +666,15 @@
 .nplb-handle-se { cursor: nwse-resize; }
 .nplb-handle-ne { cursor: nesw-resize; }
 .nplb-handle-sw { cursor: nesw-resize; }
+.nplb-handle-n,
+.nplb-handle-s { cursor: ns-resize; }
+.nplb-handle-e,
+.nplb-handle-w { cursor: ew-resize; }
+
+.nplb-crop-handle {
+  border-color: #111318;
+  background: #FFFFFF;
+}
 
 .nplb-toolbar {
   position: fixed;
@@ -702,6 +724,33 @@
 
 .nplb-delete-btn:hover:not(:disabled) {
   color: var(--accent);
+}
+
+.nplb-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nplb-apply-btn:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.nplb-apply-btn:disabled {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.38;
+  cursor: default;
 }
 
 .nplb-divider {

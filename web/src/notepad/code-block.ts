@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
 import { matchesKeybinding } from '../keybindings.js';
 import { CODE_INDENT, CODE_PAIRS, CODE_BRACKET_CLOSERS, cleanText } from './utils.js';
+import { isMermaidLang, renderMermaidDiagram, registerMermaidThemeListener } from './mermaid.js';
 
 export type CodeSelectionDirection = 'forward' | 'backward' | 'none';
 
@@ -735,6 +736,10 @@ export function createCodeBlockTools({
     const body = document.createElement('div');
     body.className = 'np-code-body';
 
+    const mermaidPreview = document.createElement('div');
+    mermaidPreview.className = 'np-mermaid-preview';
+    mermaidPreview.hidden = true;
+
     const mirror = document.createElement('pre');
     mirror.className = 'np-code-mirror';
     mirror.setAttribute('aria-hidden', 'true');
@@ -995,7 +1000,67 @@ export function createCodeBlockTools({
       langBadge.textContent = current || 'text';
     };
 
-    const syncMirror = (): void => {
+    let mermaidValid = false;
+    let mermaidRenderTimer = 0;
+    let mermaidRenderToken = 0;
+    let unregisterMermaidTheme: (() => void) | null = null;
+    let editingLang = false;
+
+    const updateMermaidCollapse = (): void => {
+      const isMmd = isMermaidLang(div.dataset.lang);
+      const shouldCollapse = isMmd && mermaidValid && !div.classList.contains('is-focused') && !editingLang;
+      div.classList.toggle('is-mermaid-collapsed', shouldCollapse);
+    };
+
+    const runMermaidRender = (): void => {
+      if (!isMermaidLang(div.dataset.lang)) return;
+      const token = ++mermaidRenderToken;
+      const src = div.dataset.code || '';
+      void renderMermaidDiagram(mermaidPreview, src, t('notepad.codePlaceholder')).then((outcome) => {
+        if (token !== mermaidRenderToken) return;
+        mermaidValid = outcome.ok;
+        updateMermaidCollapse();
+      });
+    };
+
+    const scheduleMermaidRender = (immediate = false): void => {
+      if (mermaidRenderTimer) {
+        window.clearTimeout(mermaidRenderTimer);
+        mermaidRenderTimer = 0;
+      }
+      const isMmd = isMermaidLang(div.dataset.lang);
+      div.classList.toggle('is-mermaid', isMmd);
+      mermaidPreview.hidden = !isMmd;
+      if (!isMmd) {
+        mermaidValid = false;
+        div.classList.remove('is-mermaid-collapsed');
+        if (unregisterMermaidTheme) {
+          unregisterMermaidTheme();
+          unregisterMermaidTheme = null;
+        }
+        return;
+      }
+      if (!unregisterMermaidTheme) {
+        unregisterMermaidTheme = registerMermaidThemeListener(() => {
+          if (!div.isConnected) {
+            unregisterMermaidTheme?.();
+            unregisterMermaidTheme = null;
+            return;
+          }
+          runMermaidRender();
+        });
+      }
+      if (immediate) {
+        runMermaidRender();
+      } else {
+        mermaidRenderTimer = window.setTimeout(() => {
+          mermaidRenderTimer = 0;
+          runMermaidRender();
+        }, 220);
+      }
+    };
+
+    const syncMirror = (immediateMermaid = false): void => {
       const val = cleanText(readValue());
       div.dataset.code = val;
       textarea.classList.toggle('is-empty', val === '');
@@ -1010,13 +1075,13 @@ export function createCodeBlockTools({
         mirrorCode.innerHTML = splitHighlightedHtmlIntoLines(escHtml, rawLines);
       }
       applyCiVars(mirrorCode);
+      scheduleMermaidRender(immediateMermaid);
     };
 
     renderInputLines(div.dataset.code);
     updateLangBadge();
-    syncMirror();
+    syncMirror(true);
 
-    let editingLang = false;
     const finishLangEdit = (commit: boolean): void => {
       if (!editingLang) return;
       editingLang = false;
@@ -1026,12 +1091,13 @@ export function createCodeBlockTools({
         if (normalized !== div.dataset.lang) {
           div.dataset.lang = normalized;
           updateLangBadge();
-          syncMirror();
+          syncMirror(true);
           scheduleSave();
         }
       }
       langInput.hidden = true;
       langBadge.hidden = false;
+      updateMermaidCollapse();
     };
 
     langBadge.addEventListener('dblclick', (event) => {
@@ -1093,6 +1159,10 @@ export function createCodeBlockTools({
       scheduleSave();
     });
 
+    textarea.addEventListener('compositionstart', () => {
+      textarea.classList.remove('is-empty');
+    });
+
     textarea.addEventListener('compositionend', () => {
       normalizeInputDom();
       updateInputLineIndents();
@@ -1141,9 +1211,11 @@ export function createCodeBlockTools({
       clearImageSelection();
       clearCloseSelection();
       div.classList.add('is-focused');
+      updateMermaidCollapse();
     });
     textarea.addEventListener('blur', () => {
       div.classList.remove('is-focused');
+      updateMermaidCollapse();
     });
 
     surface.addEventListener('click', (event) => {
@@ -1154,7 +1226,7 @@ export function createCodeBlockTools({
     });
 
     body.append(mirror, textarea);
-    surface.append(bar, body);
+    surface.append(bar, body, mermaidPreview);
     div.appendChild(surface);
     return div;
   }

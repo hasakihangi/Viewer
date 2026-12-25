@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://i18n.local; img-src 'self' https://media.local https://i18n.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quick Note</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
+  <script defer src="vendor/mermaid/mermaid.min.js"></script>
+</head>
+<body class="qn-body">
+  <div class="qn-app">
+    <header class="qn-topbar" id="qnTopbar">
+      <div class="qn-title-wrap">
+        <button type="button" id="qnTitleBtn" class="qn-title-btn" hidden></button>
+        <input type="text" id="qnTitleInput" class="qn-title-input" spellcheck="false" autocomplete="off" hidden aria-label="笔记名称" data-i18n-aria="notepad.titleAria">
+      </div>
+      <div class="qn-drag-spacer" aria-hidden="true"></div>
+    </header>
+    <div id="qnEmpty" class="qn-empty" hidden data-i18n="notepad.quickNoteEmpty">请先在主窗口关联笔记文件夹</div>
+    <div id="qnScroll" class="scroll qn-scroll">
+      <div class="qn-sheet">
+        <div id="qnEditor" class="notepad-editor qn-editor" contenteditable="true" spellcheck="false"></div>
+        <div id="qnTail" class="notepad-tail" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div id="qnSwitcher" class="qn-switcher-backdrop" hidden>
+      <div class="qn-switcher-card" role="listbox">
+        <div id="qnSwitcherList" class="qn-switcher-list"></div>
+      </div>
+    </div>
+    <div id="qnToast" class="notepad-toast" hidden></div>
+  </div>
+  <script type="module" src="js/quick-note.js"></script>
+</body>
+</html>

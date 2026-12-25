@@ -2,7 +2,7 @@
   "columnMaxWidth": "640px",
   "paddingTop": "48px",
   "paddingBottom": "64px",
-  "scrollAnchorRatio": 0.2,
+  "scrollAnchorRatio": 0.1429,
   "linePaddingY": "9px",
   "lineHeight": 1.45,
   "translationGap": "4px",

@@ -1,4 +1,5 @@
 import { loadStrings, applyI18n, t } from './i18n.js';
+import { bindContextMenu } from './modal.js';
 import { bridge, samePath, baseName } from './state.js';
 import { createNotepadController } from './notepad.js';
 import { loadAndApplyThemes, applyThemeObject } from './theme.js';
@@ -148,6 +149,7 @@ document.addEventListener('keydown', (event) => {
 void (async () => {
   await Promise.all([loadStrings(), loadAndApplyThemes(), loadKeybindings()]);
   applyI18n();
+  bindContextMenu();
   syncTitleInput();
   syncTopmostButton();
   controller.bind();

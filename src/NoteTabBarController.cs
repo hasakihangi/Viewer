@@ -65,6 +65,7 @@ internal sealed class NoteTabBarController
     private static readonly Geometry BrowseListIconGeometry = Geometry.Parse("M 1.2,3.4 A 1.1,1.1 0 0 1 2.3,2.3 H 5.0 L 6.2,3.6 H 11.7 A 1.1,1.1 0 0 1 12.8,4.7 V 9.8 A 1.1,1.1 0 0 1 11.7,10.9 H 2.3 A 1.1,1.1 0 0 1 1.2,9.8 Z");
     private static readonly Geometry AudioListIconGeometry = Geometry.Parse("M 5,10 V 2.8 L 11.5,1.5 V 8.8 M 5,10 A 1.6,1.6 0 1 1 3.4,8.4 A 1.6,1.6 0 0 1 5,10 Z M 11.5,8.8 A 1.6,1.6 0 1 1 9.9,7.2 A 1.6,1.6 0 0 1 11.5,8.8 Z");
     private static readonly Geometry VideoListIconGeometry = Geometry.Parse("M 1.4,2.8 H 12.6 A 1,1 0 0 1 13.6,3.8 V 10.2 A 1,1 0 0 1 12.6,11.2 H 1.4 A 1,1 0 0 1 0.4,10.2 V 3.8 A 1,1 0 0 1 1.4,2.8 Z M 5.8,5 L 9.8,7 L 5.8,9 Z");
+    private static readonly Geometry LinkedNoteIconGeometry = Geometry.Parse("M 5.6,8.8 L 4.1,10.3 A 2.2,2.2 0 0 1 1.0,7.2 L 3.4,4.8 A 2.2,2.2 0 0 1 6.5,4.8 M 8.4,5.2 L 9.9,3.7 A 2.2,2.2 0 0 1 13.0,6.8 L 10.6,9.2 A 2.2,2.2 0 0 1 7.5,9.2 M 5.2,8.8 L 8.8,5.2");
 
     private static readonly List<NoteTabBarController> AllControllers = new();
     private static readonly Dictionary<string, PendingTransfer> PendingTransfers = new(StringComparer.Ordinal);
@@ -120,6 +121,14 @@ internal sealed class NoteTabBarController
     }
 
     public int TabCount => _noteTabs.Count;
+
+    public IReadOnlyList<string> TabPaths => _noteTabs.Select(t => t.Path).ToList();
+
+    public string ActiveTabPath => _activeNoteTabPath;
+
+    public string RootDir => _rootDir;
+
+    public event Action? TabsChanged;
 
     public bool TryHandleWebMessage(string message)
     {
@@ -179,6 +188,7 @@ internal sealed class NoteTabBarController
                     _rootDir = rootDir;
                 PruneSelection();
                 RenderNoteTabs();
+                TabsChanged?.Invoke();
             });
             return true;
         }
@@ -387,7 +397,7 @@ internal sealed class NoteTabBarController
         var border = new Border
         {
             Height = isActive ? 28 : 25,
-            MaxWidth = 190,
+            MaxWidth = tab.Kind == "linked-note" ? 240 : 190,
             MinWidth = 72,
             Padding = isActive ? new Thickness(10, 0, 5, 4) : new Thickness(10, 0, 5, 0),
             CornerRadius = isActive ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
@@ -429,6 +439,7 @@ internal sealed class NoteTabBarController
         Geometry? tabIcon = tab.Kind switch
         {
             "album" => AlbumIconGeometry,
+            "linked-note" => LinkedNoteIconGeometry,
             "list-image" => BrowseListIconGeometry,
             "list-audio" => AudioListIconGeometry,
             "list-video" => VideoListIconGeometry,

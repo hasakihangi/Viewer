@@ -114,6 +114,11 @@ export const bridgeClient = {
       await rawBridge.notepadSaveImageAnnotations(rootDir, notePath, fileOrPath, JSON.stringify(data)),
       {}
     ),
+  notepadApplyImageEdits: async (rootDir: string, notePath: string, fileOrPath: string, base64: string): Promise<NotepadImageResult> =>
+    parseBridgeJson<NotepadImageResult>(
+      await rawBridge.notepadApplyImageEdits(rootDir, notePath, fileOrPath, base64),
+      {}
+    ),
   notepadPasteInternalClipboard: async (rootDir: string, notePath: string): Promise<NotepadInternalPasteResponse> =>
     parseBridgeJson<NotepadInternalPasteResponse>(await rawBridge.notepadPasteInternalClipboard(rootDir, notePath), {})
 };

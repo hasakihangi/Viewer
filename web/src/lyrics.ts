@@ -1,7 +1,9 @@
 import { t } from './i18n.js';
+import { iconSvg } from './icons.js';
+import { showContextMenu, hideContextMenu } from './modal.js';
 import {
   bridge, ui, audio, screen, state, coverCache, hooks, windowId,
-  activeMedia, currentTrack, samePath, esc, mediaUrl, formatLyricStamp, formatPreciseTime, positionPopup, saveNow
+  activeMedia, currentTrack, samePath, esc, mediaUrl, formatLyricStamp, formatPreciseTime, saveNow
 } from './state.js';
 import { createNotepadController } from './notepad/editor.js';
 import type { MediaTrackMeta, SubtitleCue } from './types/bridge.js';
@@ -9,7 +11,6 @@ import type { NotepadController } from './types/notepad.js';
 import type { AppHooks, ParsedLyricsModel } from './types/state.js';
 import {
   configureDictionaryCardContext,
-  consumeWordCardDismissedOnDown,
   dismissWordCard,
   hideDictMenu,
   isDictPanelOpen,
@@ -175,8 +176,9 @@ let renderedKey = '';
 let renderedLinesRef: LyricsModel | null = null;
 let activeReaderLines: TimedLyricLine[] = [];
 let activeReaderHasTr = false;
-let pendingCopyText = '';
-let scrollAnchorRatio = 0.2;
+let scrollAnchorRatio = 1 / 7;
+const MANUAL_SCROLL_SUPPRESS_MS = 2500;
+let manualScrollSuppressUntil = 0;
 let lastBottomLyricKey = '';
 let cachedSubRefA: SubtitleCue[] | null = null;
 let cachedSubRefB: SubtitleCue[] | null = null;
@@ -626,7 +628,7 @@ function renderTimedBody(cacheKey: string, model: LyricsModel | null, emptyLabel
         const translation = line.translation ? '<span class="tr">' + esc(line.translation) + '</span>' : '';
         const debugSpan = '<span class="lyric-debug-time" data-debug-only>' + esc(formatLineDebugSpan(model.lines, index)) + '</span>';
         const stamp = formatLyricStamp(line.time);
-        return '<div class="lyric" data-line="' + index + '"><div class="lyric-text"><span class="lyric-main">' + esc(line.text) + '</span>' + translation + debugSpan + '</div><button type="button" class="lyric-jump" data-jump="' + index + '" aria-label="' + esc(t('lyrics.jumpAria', { time: stamp })) + '"><svg viewBox="0 0 12 12" width="9" height="9" aria-hidden="true"><path fill="currentColor" d="M3 1.8v8.4L10 6z"/></svg><span>' + stamp + '</span></button></div>';
+        return '<div class="lyric" data-line="' + index + '"><div class="lyric-text"><span class="lyric-main">' + esc(line.text) + '</span>' + translation + debugSpan + '</div><button type="button" class="lyric-jump" data-jump="' + index + '" aria-label="' + esc(t('lyrics.jumpAria', { time: stamp })) + '">' + iconSvg('play', 9) + '<span>' + stamp + '</span></button></div>';
       }).join('');
       renderedKey = cacheKey;
       renderedLinesRef = model;
@@ -742,7 +744,7 @@ function scrollLyricsTo(target: number, smooth: boolean): void {
   }
 }
 
-function scrollLyricToFifth(el: Element, smooth: boolean): void {
+function scrollLyricToAnchor(el: Element, smooth: boolean): void {
   const container = ui.lyricsScroll;
   const lineRect = el.getBoundingClientRect();
   const box = container.getBoundingClientRect();
@@ -789,7 +791,7 @@ export function updateActiveLyric(mode?: string | boolean): void {
 
   if (action === 'seek' || action === 'init') {
     lyricsFollowing = true;
-    if (el) scrollLyricToFifth(el, false);
+    if (el) scrollLyricToAnchor(el, false);
     else scrollLyricsTo(0, false);
     return;
   }
@@ -798,7 +800,7 @@ export function updateActiveLyric(mode?: string | boolean): void {
     lyricsFollowing = true;
     if (el) {
       const vis = lyricVisibility(el);
-      if (!vis.inView || vis.clippedBelow) scrollLyricToFifth(el, false);
+      if (!vis.inView || vis.clippedBelow) scrollLyricToAnchor(el, false);
     } else if (nodes[0] && !lyricVisibility(nodes[0]).inView) {
       scrollLyricsTo(0, false);
     }
@@ -813,7 +815,9 @@ export function updateActiveLyric(mode?: string | boolean): void {
   const vis = lyricVisibility(el);
   if (lyricsFollowing) {
     if (vis.clippedBelow || (prevIndex > index && vis.aboveView)) {
-      scrollLyricToFifth(el, true);
+      if (performance.now() >= manualScrollSuppressUntil) {
+        scrollLyricToAnchor(el, true);
+      }
     }
   } else if (vis.inView) {
     lyricsFollowing = true;
@@ -894,8 +898,7 @@ export function renderCover(): void {
 }
 
 export function hideCopyMenu(): void {
-  ui.copyMenu.hidden = true;
-  pendingCopyText = '';
+  hideContextMenu();
 }
 
 function copySelectedText(text: string): void {
@@ -1042,7 +1045,7 @@ export function bindLyricsEvents(): void {
     if (lyricsFollowing && state.activeLyric >= 0) {
       const nodes = ui.lyricsBody.querySelectorAll('.lyric');
       const el = nodes[state.activeLyric];
-      if (el && !lyricVisibility(el).inView) scrollLyricToFifth(el, false);
+      if (el && !lyricVisibility(el).inView) scrollLyricToAnchor(el, false);
     }
   });
 
@@ -1071,22 +1074,12 @@ export function bindLyricsEvents(): void {
     updateActiveLyric('click');
   });
 
-  ui.viewLyrics.addEventListener('click', (event: MouseEvent) => {
-    if (state.view !== 'lyrics' || state.queue.kind !== 'video' || !state.subtitleReading || !currentTrack()) return;
-    if (consumeWordCardDismissedOnDown()) {
-      return;
-    }
-    const target = event.target;
-    if (target instanceof Element && target.closest('.lyric-word, [data-jump], #lyricsNotePane, #lyricsNoteToggle, #repeatFloat, #stageCollapseBtn, .word-card, button, a, input, textarea, [contenteditable="true"]')) {
-      return;
-    }
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-    hooks.togglePlay?.();
-  });
-
+  const markManualLyricsScroll = (): void => {
+    manualScrollSuppressUntil = performance.now() + MANUAL_SCROLL_SUPPRESS_MS;
+  };
   const onManualLyricsInput = (): void => {
     if (lyricsAutoScrolling) clearLyricsAutoScroll();
+    markManualLyricsScroll();
   };
   ui.lyricsScroll.addEventListener('wheel', onManualLyricsInput, { passive: true });
   ui.lyricsScroll.addEventListener('touchstart', onManualLyricsInput, { passive: true });
@@ -1094,6 +1087,7 @@ export function bindLyricsEvents(): void {
   ui.lyricsScroll.addEventListener('scrollend', clearLyricsAutoScroll);
   ui.lyricsScroll.addEventListener('scroll', () => {
     if (lyricsAutoScrolling) return;
+    markManualLyricsScroll();
     if (!readerKind() || activeReaderLines.length === 0) return;
     const nodes = ui.lyricsBody.querySelectorAll('.lyric');
     if (state.activeLyric >= 0 && nodes[state.activeLyric]) {
@@ -1113,9 +1107,12 @@ export function bindLyricsEvents(): void {
       const ancestor = selection.getRangeAt(0).commonAncestorContainer;
       if (ui.viewLyrics.contains(ancestor)) {
         event.preventDefault();
-        hooks.hideAllMenus();
-        pendingCopyText = text;
-        positionPopup(ui.copyMenu, event.clientX, event.clientY);
+        showContextMenu(event.clientX, event.clientY, [
+          {
+            label: t('pictures.menuCopy'),
+            onSelect: () => copySelectedText(text)
+          }
+        ]);
         return;
       }
     }
@@ -1139,12 +1136,6 @@ export function bindLyricsEvents(): void {
   window.addEventListener('pagehide', () => { saveLyricsNoteNow(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) saveLyricsNoteNow();
-  });
-
-  ui.copyTextBtn.addEventListener('click', () => {
-    const text = pendingCopyText;
-    hideCopyMenu();
-    copySelectedText(text);
   });
 
   ui.bottomBarToggle?.addEventListener('click', () => {

@@ -11,6 +11,16 @@ export interface KatexApi {
   renderToString(tex: string, options?: KatexRenderOptions): string;
 }
 
+export interface MermaidRenderResult {
+  svg: string;
+  bindFunctions?: (element: Element) => void;
+}
+
+export interface MermaidApi {
+  initialize(config: Record<string, unknown>): void;
+  render(id: string, text: string, container?: Element): Promise<MermaidRenderResult>;
+}
+
 export interface WebView2MessageEvent {
   data: unknown;
 }
@@ -31,6 +41,7 @@ declare global {
       webview?: WebView2Host;
     };
     katex?: KatexApi;
+    mermaid?: MermaidApi;
     __viwerPendingKind?: string;
     __viwerOpenSettings?: () => Promise<void> | void;
     __viwerDropZone?: boolean;

@@ -1,7 +1,8 @@
 import { t } from './i18n.js';
+import { iconSvg } from './icons.js';
 import {
   bridge, ui, audio, screen, playIcon, pauseIcon, modeOrder, modeLabel,
-  state, hooks, emptyQueue, activeMedia, currentTrack, videoPictureOpen,
+  state, hooks, emptyQueue, activeMedia, currentTrack,
   fileTitle, relativeDir, samePath, normPath, baseName, esc, mediaUrl, formatClock, formatDuration, pageView,
   positionPopup, scheduleSave, saveNow, applyVolume
 } from './state.js';
@@ -17,10 +18,12 @@ import {
   loadSubtitles,
   clearCueLine,
   positionCueLine,
+  syncVideoSubtitleBelowLayout,
   updateCue,
   hideSubMenu,
   bindSubtitleEvents
 } from './media/subtitles.js';
+import { bindVideoStageInteractions } from './media/video-stage.js';
 import type { MediaTrackMeta } from './types/bridge.js';
 import type {
   AppHooks,
@@ -111,12 +114,12 @@ let consecutiveErrors = 0;
 const collapsedMediaFolders = new Set<string>();
 
 const PLAY_MODE_ICONS: Record<PlayMode, string> = {
-  sequential: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
-  shuffle: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>',
-  single: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></svg>'
+  sequential: iconSvg('repeat', 17),
+  shuffle: iconSvg('shuffle', 17),
+  single: iconSvg('repeat-one', 17)
 };
 
-const MEDIA_TREE_CHEVRON_SVG = '<svg class="media-tree-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 4.5 6 7.5 9 4.5"/></svg>';
+const MEDIA_TREE_CHEVRON_SVG = iconSvg('chevron-down-sm', { size: 12, className: 'media-tree-chevron' });
 
 function naturalCompare(a: string | null | undefined, b: string | null | undefined): number {
   return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
@@ -1237,7 +1240,7 @@ export function placeScreen(): void {
   ui.videoStage.hidden = !open;
   ui.viewLyrics.classList.toggle('showing-video', open);
   ui.viewLyrics.classList.toggle('subtitle-reading', reading);
-  ui.viewLyrics.classList.toggle('sub-below', open && !reading && !!state.videoSubtitleBelow);
+  syncVideoSubtitleBelowLayout();
   if (open) {
     if (screen.parentElement !== ui.videoFrame) ui.videoFrame.appendChild(screen);
     screen.classList.remove('parked');
@@ -1794,36 +1797,7 @@ export function bindMediaEvents(): void {
   });
 
   ui.prevBtn?.addEventListener('click', () => go(-1));
-  let videoStageClickTimer = 0;
-  ui.videoStage.addEventListener('click', () => {
-    if (!videoPictureOpen()) return;
-    if (state.subtitleTracks.length === 0) {
-      togglePlay();
-      return;
-    }
-    if (videoStageClickTimer) {
-      window.clearTimeout(videoStageClickTimer);
-      videoStageClickTimer = 0;
-      return;
-    }
-    videoStageClickTimer = window.setTimeout(() => {
-      videoStageClickTimer = 0;
-      if (videoPictureOpen()) togglePlay();
-    }, 220);
-  });
-  ui.viewLyrics.addEventListener('dblclick', (event) => {
-    if (state.view !== 'lyrics' || state.queue.kind !== 'video' || !currentTrack() || state.subtitleTracks.length === 0) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (target && target.closest('button, input, textarea, a, #lyricsNotePane, #lyricsNoteToggle, #repeatFloat, #stageCollapseBtn, .word-card, .lyric-jump')) {
-      return;
-    }
-    if (videoStageClickTimer) {
-      window.clearTimeout(videoStageClickTimer);
-      videoStageClickTimer = 0;
-    }
-    window.getSelection?.()?.removeAllRanges?.();
-    toggleSubtitleReading();
-  });
+  bindVideoStageInteractions({ togglePlay, toggleSubtitleReading });
   ui.revealMediaBtn.addEventListener('click', () => {
     const path = mediaMenuPath;
     hideMediaMenu();

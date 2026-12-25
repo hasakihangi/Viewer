@@ -15,7 +15,8 @@
 | 笔记代码块 | `notepad/code-block.ts` | `NotepadStore.Parser.cs` | `notepad.css` |
 | 笔记图片标注 | `note-lightbox.ts` | `NotepadStore.Parser.cs` | `overlays.css` |
 | 独立笔记小窗 | `notepad-popup.ts` | `NotepadWindow.xaml.cs`, `MainWindow.xaml.cs` | `notepad.css` |
+| 快速笔记悬浮窗（`Alt+M`） | `quick-note.ts`, `notepad.ts` | `QuickNoteWindow.xaml.cs`, `GlobalHotkey.cs`, `NotepadStore.cs` | `notepad.css` |
 | 设置与图标 | `settings.ts` | `SettingsStore.cs`, `AppIcon.cs`, `Localizer.cs` | `overlays.css` |
 | 命令面板与主题 | `palette.ts`, `theme.ts` | `ThemeStore.cs`, `config/themes/` | `overlays.css` |
 | 快捷键与多语言 | `keybindings.ts`, `keybindings-panel.ts`, `i18n.ts` | `KeybindingsStore.cs`, `I18nServer.cs`, `config/i18n/strings.csv` | `overlays.css` |
-| 弹窗栈管理 | `modal.ts`, `modules/modal/ts/` | — | `player.css`, `overlays.css` |
+| 弹窗栈与右键菜单管理 | `modal.ts`, `modules/modal/ts/` | — | `player.css`, `overlays.css` |

@@ -1,5 +1,6 @@
 import type {
   AnnotationRect,
+  ImageCrop,
   NoteBlock,
   NotepadImageResult,
   NotepadInternalPasteResponse,
@@ -269,6 +270,7 @@ export interface HostBridgeRaw {
   // Notepad
   notepadListTree(rootDir: string, folderPath: string): Promise<string>;
   notepadListAllNotes(rootDir: string): Promise<string>;
+  notepadListAllFolders(rootDir: string): Promise<string>;
   notepadLoadNote(rootDir: string, notePath: string): Promise<string>;
   notepadSaveNote(json: string): Promise<string>;
   notepadCreateNote(rootDir: string, parentDir: string, name: string): Promise<string>;
@@ -281,12 +283,16 @@ export interface HostBridgeRaw {
   notepadRenameItem(rootDir: string, targetPath: string, newName: string): Promise<string>;
   notepadMoveItem(rootDir: string, sourcePath: string, destFolderPath: string): Promise<string>;
   notepadDeleteItem(rootDir: string, targetPath: string): Promise<string>;
+  notepadGetLinks(rootDir: string): Promise<string>;
+  notepadLinkNotes(rootDir: string, leftNotePath: string, rightNotePath: string): Promise<string>;
+  notepadUnlinkNote(rootDir: string, notePath: string): Promise<string>;
   notepadClearNote(rootDir: string, notePath: string): Promise<string>;
   notepadOpenFolder(rootDir: string, notePath: string): Promise<string>;
   notepadGetCopyPath(rootDir: string, targetPath: string): Promise<string>;
   notepadPasteImage(rootDir: string, notePath: string): Promise<string>;
   notepadLoadImageAnnotations(rootDir: string, notePath: string, fileOrPath: string): Promise<string>;
   notepadSaveImageAnnotations(rootDir: string, notePath: string, fileOrPath: string, dataJson: string): Promise<string>;
+  notepadApplyImageEdits(rootDir: string, notePath: string, fileOrPath: string, base64: string): Promise<string>;
   notepadSaveImageData(rootDir: string, notePath: string, base64: string): Promise<string>;
   notepadCopyImage(rootDir: string, notePath: string, fileOrPath: string): Promise<string>;
   notepadCopyMixed(json: string): Promise<string>;
@@ -294,6 +300,19 @@ export interface HostBridgeRaw {
   notepadPasteInternalClipboard(rootDir: string, notePath: string): Promise<string>;
   notepadOpenPopup(rootDir: string, notePath: string): Promise<string>;
   notepadSetWindowTopmost(windowId: string, topmost: boolean): Promise<string>;
+}
+
+export interface NotepadFolderEntry {
+  name: string;
+  path: string;
+  relPath: string;
+  depth: number;
+}
+
+export interface NotepadFolderListResponse {
+  ok?: boolean;
+  rootDir?: string;
+  folders?: NotepadFolderEntry[];
 }
 
 export interface NotepadSaveRequest {
@@ -307,6 +326,7 @@ export interface NotepadSaveRequest {
 export interface NotepadAnnotationsResponse {
   ok?: boolean;
   rects?: AnnotationRect[];
+  crop?: ImageCrop | null;
 }
 
 export type {

@@ -1,3 +1,10 @@
+export interface ImageCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface AnnotationRect {
   id?: string;
   x: number;
@@ -24,11 +31,16 @@ export interface CloseNoteBlock {
   level: number;
 }
 
+export interface DividerNoteBlock {
+  type: 'divider';
+}
+
 export interface ImageNoteBlock {
   type: 'image';
   file: string;
   path: string;
   rects?: AnnotationRect[];
+  crop?: ImageCrop | null;
 }
 
 export interface MathNoteBlock {
@@ -47,12 +59,14 @@ export interface TableNoteBlock {
   type: 'table';
   rows: string[][];
   tabLevel?: number;
+  syntax?: 'at' | 'md';
 }
 
 export type NoteBlock =
   | TextNoteBlock
   | HeadingNoteBlock
   | CloseNoteBlock
+  | DividerNoteBlock
   | ImageNoteBlock
   | MathNoteBlock
   | CodeNoteBlock
@@ -63,6 +77,7 @@ export interface CaretSnapshot {
   offset?: number;
   selectedImageIndex?: number;
   selectedCloseIndex?: number;
+  selectedDividerIndex?: number;
 }
 
 export interface HistorySnapshot {
@@ -80,11 +95,15 @@ export interface NotepadTreeFolderItem {
 export interface NotepadTreeEntryItem {
   name: string;
   path: string;
+  updatedAt?: number;
+  createdAt?: number | null;
 }
 
 export interface NotepadTreeResponse {
   ok?: boolean;
   reason?: string;
+  rootDir?: string;
+  folderPath?: string;
   folders?: NotepadTreeFolderItem[];
   albums?: NotepadTreeEntryItem[];
   notes?: NotepadTreeEntryItem[];
@@ -105,6 +124,25 @@ export interface NotepadSaveResponse {
   notePath?: string;
   updatedAt?: number;
   frontmatterAdded?: boolean;
+}
+
+export interface NotepadLinkPair {
+  left: string;
+  right: string;
+}
+
+export interface NotepadLinksResponse {
+  ok?: boolean;
+  reason?: string;
+  pairs?: NotepadLinkPair[];
+}
+
+export interface NotepadLinkActionResponse {
+  ok?: boolean;
+  reason?: string;
+  left?: string;
+  right?: string;
+  removed?: boolean;
 }
 
 export interface NotepadImageResult {
@@ -149,4 +187,5 @@ export interface NotepadController {
 
 export interface NotepadBlockElement extends HTMLElement {
   _rects?: AnnotationRect[];
+  _crop?: ImageCrop | null;
 }

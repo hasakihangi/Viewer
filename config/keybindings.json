@@ -30,6 +30,7 @@
     "repeatNext": "ArrowRight"
   },
   "notepad": {
+    "notepadNewNote": "Ctrl+N",
     "notepadSave": "Ctrl+S",
     "notepadUndo": "Ctrl+Z",
     "notepadRedo": ["Ctrl+Y", "Ctrl+Shift+Z"],

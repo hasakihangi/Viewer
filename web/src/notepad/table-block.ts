@@ -1,9 +1,10 @@
 import { t } from '../i18n.js';
 import { matchesKeybinding } from '../keybindings.js';
-import { cleanText, readTableCellText } from './utils.js';
+import { cleanText, readTableCellText, splitInlineRich, type TableSyntax } from './utils.js';
 
 export interface TableBlockOptions {
   tabLevel?: number;
+  syntax?: TableSyntax;
 }
 
 export interface TableMenuItem {
@@ -42,14 +43,32 @@ export function setTableBlockTabLevel(block: HTMLElement, level: number | string
   }
 }
 
-function writeCellText(cell: HTMLElement, text: string): void {
+function writeCellText(cell: HTMLElement, text: string, renderRich = false): void {
   cell.innerHTML = '';
   const clean = cleanText(text);
   if (!clean) return;
   const lines = clean.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (i > 0) cell.appendChild(document.createElement('br'));
-    if (lines[i]) cell.appendChild(document.createTextNode(lines[i]));
+    const line = lines[i];
+    if (!line) continue;
+    if (renderRich && line.includes('**')) {
+      const parts = splitInlineRich(line);
+      for (const part of parts) {
+        if (part.type === 'bold') {
+          const strong = document.createElement('strong');
+          strong.className = 'np-bold';
+          strong.textContent = part.text;
+          cell.appendChild(strong);
+        } else if (part.type === 'math') {
+          cell.appendChild(document.createTextNode('$' + part.tex + '$'));
+        } else {
+          cell.appendChild(document.createTextNode(part.value));
+        }
+      }
+    } else {
+      cell.appendChild(document.createTextNode(line));
+    }
   }
   if (clean.endsWith('\n')) {
     cell.appendChild(document.createElement('br'));
@@ -149,7 +168,9 @@ export function createTableBlockTools({
     const block = document.createElement('div');
     block.className = 'np-block np-table-block';
     block.dataset.type = 'table';
+    block.dataset.syntax = options.syntax === 'md' ? 'md' : 'at';
     block.contentEditable = 'false';
+    block.tabIndex = -1;
     setTableBlockTabLevel(block, options.tabLevel || 0);
 
     const surface = document.createElement('div');
@@ -161,8 +182,17 @@ export function createTableBlockTools({
     const table = document.createElement('table');
     table.className = 'np-table';
 
+    const thead = document.createElement('thead');
+    const colHeadRow = document.createElement('tr');
+    colHeadRow.className = 'np-table-col-head-row';
+    const cornerTh = document.createElement('th');
+    cornerTh.className = 'np-table-corner';
+    cornerTh.setAttribute('aria-hidden', 'true');
+    colHeadRow.appendChild(cornerTh);
+    thead.appendChild(colHeadRow);
+
     const tbody = document.createElement('tbody');
-    table.appendChild(tbody);
+    table.append(thead, tbody);
 
     const addColBtn = document.createElement('button');
     addColBtn.type = 'button';
@@ -180,30 +210,519 @@ export function createTableBlockTools({
     surface.append(wrap, addRowBtn);
     block.appendChild(surface);
 
+    let selectionMode: 'none' | 'row' | 'col' = 'none';
+    const selectedIndices = new Set<number>();
+    let selectionAnchor = -1;
+
     function getRows(): HTMLTableRowElement[] {
       return Array.from(tbody.querySelectorAll<HTMLTableRowElement>('tr.np-table-row'));
     }
 
+    function getRowTds(tr: HTMLTableRowElement): HTMLTableCellElement[] {
+      return Array.from(tr.querySelectorAll<HTMLTableCellElement>(':scope > td.np-table-td'));
+    }
+
+    function getColHandles(): HTMLTableCellElement[] {
+      return Array.from(colHeadRow.querySelectorAll<HTMLTableCellElement>(':scope > th.np-table-col-handle'));
+    }
+
     function getColCount(): number {
       const firstRow = tbody.querySelector<HTMLTableRowElement>('tr.np-table-row');
-      return firstRow ? firstRow.children.length : 2;
+      if (firstRow) return getRowTds(firstRow).length;
+      const handles = getColHandles().length;
+      return handles > 0 ? handles : 2;
     }
 
     function getCellPosition(cell: HTMLElement): { rowIdx: number; colIdx: number } {
-      const td = cell.closest('td');
-      const tr = cell.closest('tr');
+      const td = cell.closest<HTMLTableCellElement>('td.np-table-td');
+      const tr = cell.closest<HTMLTableRowElement>('tr.np-table-row');
       if (!td || !tr) return { rowIdx: -1, colIdx: -1 };
       const rows = getRows();
       const rowIdx = rows.indexOf(tr);
-      const colIdx = Array.from(tr.children).indexOf(td);
+      const colIdx = getRowTds(tr).indexOf(td);
       return { rowIdx, colIdx };
     }
 
     function getCellAt(rowIdx: number, colIdx: number): HTMLElement | null {
       const rows = getRows();
       if (rowIdx < 0 || rowIdx >= rows.length) return null;
-      const td = rows[rowIdx].children[colIdx];
+      const tds = getRowTds(rows[rowIdx]);
+      const td = tds[colIdx];
       return td ? td.querySelector<HTMLElement>('.np-table-cell') : null;
+    }
+
+    function clearHeaderSelection(): void {
+      if (selectionMode === 'none' && selectedIndices.size === 0) return;
+      selectionMode = 'none';
+      selectedIndices.clear();
+      selectionAnchor = -1;
+      syncHeaderSelectionUi();
+    }
+
+    function syncHeaderSelectionUi(): void {
+      const rows = getRows();
+      const colHandles = getColHandles();
+      const hasSel = selectionMode !== 'none' && selectedIndices.size > 0;
+      block.classList.toggle('has-header-selection', hasSel);
+
+      for (let r = 0; r < rows.length; r++) {
+        const tr = rows[r];
+        const rowSelected = selectionMode === 'row' && selectedIndices.has(r);
+        tr.classList.toggle('is-row-selected', rowSelected);
+        const tds = getRowTds(tr);
+        for (let c = 0; c < tds.length; c++) {
+          const colSelected = selectionMode === 'col' && selectedIndices.has(c);
+          tds[c].classList.toggle('is-col-selected', colSelected);
+        }
+      }
+      for (let c = 0; c < colHandles.length; c++) {
+        colHandles[c].classList.toggle('is-col-selected', selectionMode === 'col' && selectedIndices.has(c));
+      }
+    }
+
+    function selectHeaderIndex(mode: 'row' | 'col', idx: number, opts: { ctrl?: boolean; shift?: boolean } = {}): void {
+      const count = mode === 'row' ? getRows().length : getColCount();
+      if (idx < 0 || idx >= count) return;
+
+      clearImageSelection();
+      clearCloseSelection();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      block.focus({ preventScroll: true });
+
+      if (opts.shift && selectionMode === mode && selectionAnchor >= 0 && selectionAnchor < count) {
+        if (!opts.ctrl) selectedIndices.clear();
+        const start = Math.min(selectionAnchor, idx);
+        const end = Math.max(selectionAnchor, idx);
+        for (let i = start; i <= end; i++) selectedIndices.add(i);
+      } else if (opts.ctrl) {
+        if (selectionMode !== mode) {
+          selectionMode = mode;
+          selectedIndices.clear();
+        }
+        if (selectedIndices.has(idx)) {
+          selectedIndices.delete(idx);
+          if (selectedIndices.size === 0) selectionMode = 'none';
+        } else {
+          selectedIndices.add(idx);
+          selectionAnchor = idx;
+        }
+      } else {
+        selectionMode = mode;
+        selectedIndices.clear();
+        selectedIndices.add(idx);
+        selectionAnchor = idx;
+      }
+      syncHeaderSelectionUi();
+    }
+
+    function clearDropIndicators(): void {
+      for (const el of table.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-left, .is-drop-right, .is-dragging-item')) {
+        el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-left', 'is-drop-right', 'is-dragging-item');
+      }
+    }
+
+    function reorderRows(sourceIndices: number[], insertBeforeIdx: number): void {
+      const rows = getRows();
+      const sortedSrc = [...new Set(sourceIndices)].filter((i) => i >= 0 && i < rows.length).sort((a, b) => a - b);
+      if (sortedSrc.length === 0) return;
+
+      const movingRows = sortedSrc.map((i) => rows[i]);
+      const movingSet = new Set(movingRows);
+      const remaining = rows.filter((r) => !movingSet.has(r));
+
+      let targetPos = 0;
+      for (let i = 0; i < Math.min(insertBeforeIdx, rows.length); i++) {
+        if (!movingSet.has(rows[i])) targetPos++;
+      }
+
+      const nextOrder = [
+        ...remaining.slice(0, targetPos),
+        ...movingRows,
+        ...remaining.slice(targetPos)
+      ];
+
+      const unchanged = nextOrder.every((r, i) => r === rows[i]);
+      if (unchanged) return;
+
+      commitDiscreteEdit(() => {
+        for (const tr of nextOrder) tbody.appendChild(tr);
+        scheduleSave();
+      });
+
+      selectionMode = 'row';
+      selectedIndices.clear();
+      for (let i = 0; i < movingRows.length; i++) {
+        selectedIndices.add(targetPos + i);
+      }
+      selectionAnchor = targetPos;
+      syncHeaderSelectionUi();
+    }
+
+    function reorderColumns(sourceIndices: number[], insertBeforeIdx: number): void {
+      const colCount = getColCount();
+      const sortedSrc = [...new Set(sourceIndices)].filter((i) => i >= 0 && i < colCount).sort((a, b) => a - b);
+      if (sortedSrc.length === 0) return;
+
+      const srcSet = new Set(sortedSrc);
+      const order: number[] = [];
+      for (let c = 0; c < colCount; c++) {
+        if (!srcSet.has(c)) order.push(c);
+      }
+
+      let targetPos = 0;
+      for (let c = 0; c < Math.min(insertBeforeIdx, colCount); c++) {
+        if (!srcSet.has(c)) targetPos++;
+      }
+
+      const nextOrder = [
+        ...order.slice(0, targetPos),
+        ...sortedSrc,
+        ...order.slice(targetPos)
+      ];
+
+      const unchanged = nextOrder.every((c, i) => c === i);
+      if (unchanged) return;
+
+      commitDiscreteEdit(() => {
+        const handles = getColHandles();
+        for (const c of nextOrder) {
+          if (handles[c]) colHeadRow.appendChild(handles[c]);
+        }
+        for (const tr of getRows()) {
+          const tds = getRowTds(tr);
+          for (const c of nextOrder) {
+            if (tds[c]) tr.appendChild(tds[c]);
+          }
+        }
+        scheduleSave();
+      });
+
+      selectionMode = 'col';
+      selectedIndices.clear();
+      for (let i = 0; i < sortedSrc.length; i++) {
+        selectedIndices.add(targetPos + i);
+      }
+      selectionAnchor = targetPos;
+      syncHeaderSelectionUi();
+    }
+
+    function deleteSelectedRows(indices: number[]): void {
+      const rows = getRows();
+      const sorted = [...new Set(indices)].filter((i) => i >= 0 && i < rows.length).sort((a, b) => b - a);
+      if (sorted.length === 0) return;
+      if (sorted.length >= rows.length) {
+        deleteEntireTable();
+        return;
+      }
+      commitDiscreteEdit(() => {
+        for (const idx of sorted) {
+          rows[idx]?.remove();
+        }
+        scheduleSave();
+      });
+      clearHeaderSelection();
+      const nextRowIdx = Math.min(sorted[sorted.length - 1], getRows().length - 1);
+      focusCell(getCellAt(Math.max(0, nextRowIdx), 0), true);
+    }
+
+    function deleteSelectedColumns(indices: number[]): void {
+      const colCount = getColCount();
+      const sorted = [...new Set(indices)].filter((i) => i >= 0 && i < colCount).sort((a, b) => b - a);
+      if (sorted.length === 0) return;
+      if (sorted.length >= colCount) {
+        deleteEntireTable();
+        return;
+      }
+      commitDiscreteEdit(() => {
+        const handles = getColHandles();
+        for (const colIdx of sorted) {
+          handles[colIdx]?.remove();
+        }
+        for (const tr of getRows()) {
+          const tds = getRowTds(tr);
+          for (const colIdx of sorted) {
+            tds[colIdx]?.remove();
+          }
+        }
+        scheduleSave();
+      });
+      clearHeaderSelection();
+      const nextCol = Math.min(sorted[sorted.length - 1], getColCount() - 1);
+      focusCell(getCellAt(0, Math.max(0, nextCol)), true);
+    }
+
+    function createColHandle(): HTMLTableCellElement {
+      const th = document.createElement('th');
+      th.className = 'np-table-col-handle';
+      th.setAttribute('aria-label', 'Select column');
+      const grip = document.createElement('span');
+      grip.className = 'np-table-handle-bar';
+      th.appendChild(grip);
+
+      th.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const startIdx = getColHandles().indexOf(th);
+        if (startIdx < 0) return;
+
+        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+          selectHeaderIndex('col', startIdx, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+          return;
+        }
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let dragging = false;
+        let dragIndices: number[] = [];
+        let dropInsertIdx = -1;
+
+        const onMove = (ev: PointerEvent): void => {
+          if (!dragging) {
+            if (Math.abs(ev.clientX - startX) < 4 && Math.abs(ev.clientY - startY) < 4) return;
+            dragging = true;
+            if (selectionMode === 'col' && selectedIndices.has(startIdx)) {
+              dragIndices = [...selectedIndices].sort((a, b) => a - b);
+            } else {
+              selectHeaderIndex('col', startIdx);
+              dragIndices = [startIdx];
+            }
+          }
+
+          clearDropIndicators();
+          const handles = getColHandles();
+          for (const i of dragIndices) handles[i]?.classList.add('is-dragging-item');
+
+          let bestIdx = handles.length;
+          for (let c = 0; c < handles.length; c++) {
+            const rect = handles[c].getBoundingClientRect();
+            const mid = rect.left + rect.width / 2;
+            if (ev.clientX < mid) {
+              bestIdx = c;
+              break;
+            }
+          }
+          dropInsertIdx = bestIdx;
+          if (bestIdx < handles.length) {
+            handles[bestIdx].classList.add('is-drop-left');
+            for (const tr of getRows()) getRowTds(tr)[bestIdx]?.classList.add('is-drop-left');
+          } else if (handles.length > 0) {
+            handles[handles.length - 1].classList.add('is-drop-right');
+            for (const tr of getRows()) getRowTds(tr)[handles.length - 1]?.classList.add('is-drop-right');
+          }
+        };
+
+        const onUp = (): void => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          clearDropIndicators();
+          if (dragging) {
+            if (dropInsertIdx >= 0) reorderColumns(dragIndices, dropInsertIdx);
+          } else {
+            selectHeaderIndex('col', startIdx);
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+
+      th.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const colIdx = getColHandles().indexOf(th);
+        if (colIdx < 0) return;
+
+        const useMulti = selectionMode === 'col' && selectedIndices.size > 1 && selectedIndices.has(colIdx);
+        if (!useMulti) selectHeaderIndex('col', colIdx);
+        const targets = useMulti ? [...selectedIndices].sort((a, b) => a - b) : [colIdx];
+
+        const items: TableMenuItem[] = [];
+        if (targets.length === 1) {
+          items.push(
+            {
+              label: t('notepad.tableInsertColLeft'),
+              onClick: () => {
+                commitDiscreteEdit(() => {
+                  insertColumnAt(colIdx);
+                  scheduleSave();
+                });
+                clearHeaderSelection();
+                focusCell(getCellAt(0, colIdx), false);
+              }
+            },
+            {
+              label: t('notepad.tableInsertColRight'),
+              onClick: () => {
+                commitDiscreteEdit(() => {
+                  insertColumnAt(colIdx + 1);
+                  scheduleSave();
+                });
+                clearHeaderSelection();
+                focusCell(getCellAt(0, colIdx + 1), false);
+              }
+            }
+          );
+        }
+        items.push({
+          label: targets.length > 1 ? t('notepad.tableDeleteCols', { n: targets.length }) : t('notepad.tableDeleteCol'),
+          danger: true,
+          onClick: () => deleteSelectedColumns(targets)
+        });
+        items.push({
+          label: t('notepad.tableDelete'),
+          danger: true,
+          onClick: () => deleteEntireTable()
+        });
+        showEditorMenuItems(e.clientX, e.clientY, items);
+      });
+
+      return th;
+    }
+
+    function createRowHandle(): HTMLTableCellElement {
+      const th = document.createElement('th');
+      th.className = 'np-table-row-handle';
+      th.setAttribute('aria-label', 'Select row');
+      const grip = document.createElement('span');
+      grip.className = 'np-table-handle-bar';
+      th.appendChild(grip);
+
+      th.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const tr = th.closest<HTMLTableRowElement>('tr.np-table-row');
+        const startIdx = tr ? getRows().indexOf(tr) : -1;
+        if (startIdx < 0) return;
+
+        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+          selectHeaderIndex('row', startIdx, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+          return;
+        }
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let dragging = false;
+        let dragIndices: number[] = [];
+        let dropInsertIdx = -1;
+
+        const onMove = (ev: PointerEvent): void => {
+          if (!dragging) {
+            if (Math.abs(ev.clientX - startX) < 4 && Math.abs(ev.clientY - startY) < 4) return;
+            dragging = true;
+            if (selectionMode === 'row' && selectedIndices.has(startIdx)) {
+              dragIndices = [...selectedIndices].sort((a, b) => a - b);
+            } else {
+              selectHeaderIndex('row', startIdx);
+              dragIndices = [startIdx];
+            }
+          }
+
+          clearDropIndicators();
+          const rows = getRows();
+          for (const i of dragIndices) rows[i]?.classList.add('is-dragging-item');
+
+          let bestIdx = rows.length;
+          for (let r = 0; r < rows.length; r++) {
+            const rect = rows[r].getBoundingClientRect();
+            const mid = rect.top + rect.height / 2;
+            if (ev.clientY < mid) {
+              bestIdx = r;
+              break;
+            }
+          }
+          dropInsertIdx = bestIdx;
+          if (bestIdx < rows.length) {
+            rows[bestIdx].classList.add('is-drop-before');
+          } else if (rows.length > 0) {
+            rows[rows.length - 1].classList.add('is-drop-after');
+          }
+        };
+
+        const onUp = (): void => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          clearDropIndicators();
+          if (dragging) {
+            if (dropInsertIdx >= 0) reorderRows(dragIndices, dropInsertIdx);
+          } else {
+            selectHeaderIndex('row', startIdx);
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+
+      th.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const tr = th.closest<HTMLTableRowElement>('tr.np-table-row');
+        const rowIdx = tr ? getRows().indexOf(tr) : -1;
+        if (rowIdx < 0) return;
+
+        const useMulti = selectionMode === 'row' && selectedIndices.size > 1 && selectedIndices.has(rowIdx);
+        if (!useMulti) selectHeaderIndex('row', rowIdx);
+        const targets = useMulti ? [...selectedIndices].sort((a, b) => a - b) : [rowIdx];
+
+        const items: TableMenuItem[] = [];
+        if (targets.length === 1) {
+          items.push(
+            {
+              label: t('notepad.tableInsertRowAbove'),
+              onClick: () => {
+                commitDiscreteEdit(() => {
+                  insertRowAt(rowIdx);
+                  scheduleSave();
+                });
+                clearHeaderSelection();
+                focusCell(getCellAt(rowIdx, 0), false);
+              }
+            },
+            {
+              label: t('notepad.tableInsertRowBelow'),
+              onClick: () => {
+                commitDiscreteEdit(() => {
+                  insertRowAt(rowIdx + 1);
+                  scheduleSave();
+                });
+                clearHeaderSelection();
+                focusCell(getCellAt(rowIdx + 1, 0), false);
+              }
+            }
+          );
+        }
+        items.push({
+          label: targets.length > 1 ? t('notepad.tableDeleteRows', { n: targets.length }) : t('notepad.tableDeleteRow'),
+          danger: true,
+          onClick: () => deleteSelectedRows(targets)
+        });
+        items.push({
+          label: t('notepad.tableDelete'),
+          danger: true,
+          onClick: () => deleteEntireTable()
+        });
+        showEditorMenuItems(e.clientX, e.clientY, items);
+      });
+
+      return th;
+    }
+
+    function syncColHandlesCount(count: number): void {
+      while (getColHandles().length < count) {
+        colHeadRow.appendChild(createColHandle());
+      }
+      while (getColHandles().length > count) {
+        getColHandles()[getColHandles().length - 1]?.remove();
+      }
     }
 
     function isRowEmpty(tr: HTMLTableRowElement): boolean {
@@ -220,6 +739,7 @@ export function createTableBlockTools({
     }
 
     function exitTableAfter(): void {
+      clearHeaderSelection();
       const tabPrefix = '\t'.repeat(Number(block.dataset.tabLevel) || 0);
       let next = block.nextElementSibling;
       if (!next || (next instanceof HTMLElement && next.dataset.type !== 'text')) {
@@ -236,6 +756,7 @@ export function createTableBlockTools({
     }
 
     function exitTableBefore(): void {
+      clearHeaderSelection();
       const prev = block.previousElementSibling;
       if (prev) {
         focusBlock(prev, true);
@@ -248,6 +769,7 @@ export function createTableBlockTools({
     }
 
     function deleteEntireTable(): void {
+      clearHeaderSelection();
       commitDiscreteEdit(() => {
         const blank = createTextBlock('');
         block.replaceWith(blank);
@@ -259,8 +781,10 @@ export function createTableBlockTools({
 
     function insertRowAt(index: number, values?: string[]): HTMLTableRowElement {
       const colCount = Math.max(1, getColCount(), values ? values.length : 0);
+      syncColHandlesCount(colCount);
       const tr = document.createElement('tr');
       tr.className = 'np-table-row';
+      tr.appendChild(createRowHandle());
       for (let c = 0; c < colCount; c++) {
         tr.appendChild(createTd(values ? (values[c] ?? '') : ''));
       }
@@ -274,49 +798,31 @@ export function createTableBlockTools({
     }
 
     function insertColumnAt(colIdx: number): void {
+      const handles = getColHandles();
+      const newHandle = createColHandle();
+      if (colIdx >= handles.length) {
+        colHeadRow.appendChild(newHandle);
+      } else {
+        colHeadRow.insertBefore(newHandle, handles[Math.max(0, colIdx)]);
+      }
       const rows = getRows();
       for (const tr of rows) {
         const td = createTd('');
-        if (colIdx >= tr.children.length) {
+        const tds = getRowTds(tr);
+        if (colIdx >= tds.length) {
           tr.appendChild(td);
         } else {
-          tr.insertBefore(td, tr.children[Math.max(0, colIdx)]);
+          tr.insertBefore(td, tds[Math.max(0, colIdx)]);
         }
       }
     }
 
     function deleteRowAt(rowIdx: number): void {
-      const rows = getRows();
-      if (rows.length <= 1) {
-        deleteEntireTable();
-        return;
-      }
-      const target = rows[rowIdx];
-      if (!target) return;
-      commitDiscreteEdit(() => {
-        target.remove();
-        scheduleSave();
-        const nextRowIdx = Math.min(rowIdx, getRows().length - 1);
-        const focusTarget = getCellAt(Math.max(0, nextRowIdx), 0);
-        focusCell(focusTarget, true);
-      });
+      deleteSelectedRows([rowIdx]);
     }
 
     function deleteColumnAt(colIdx: number): void {
-      const colCount = getColCount();
-      if (colCount <= 1) {
-        deleteEntireTable();
-        return;
-      }
-      commitDiscreteEdit(() => {
-        for (const tr of getRows()) {
-          const td = tr.children[colIdx];
-          if (td) td.remove();
-        }
-        scheduleSave();
-        const nextCol = Math.min(colIdx, getColCount() - 1);
-        focusCell(getCellAt(0, Math.max(0, nextCol)), true);
-      });
+      deleteSelectedColumns([colIdx]);
     }
 
     function insertCellLineBreak(cell: HTMLElement): void {
@@ -328,7 +834,6 @@ export function createTableBlockTools({
       const br = document.createElement('br');
       range.insertNode(br);
 
-      // Ensure caret can move onto a trailing empty line inside contentEditable.
       const needsTrailingBr = !br.nextSibling
         || (br.nextSibling.nodeType === Node.TEXT_NODE && !br.nextSibling.nodeValue);
       if (needsTrailingBr) {
@@ -352,15 +857,24 @@ export function createTableBlockTools({
       cell.className = 'np-table-cell';
       cell.contentEditable = 'true';
       cell.spellcheck = false;
-      writeCellText(cell, text);
+      writeCellText(cell, text, true);
 
       cell.addEventListener('focus', () => {
         clearImageSelection();
         clearCloseSelection();
+        clearHeaderSelection();
         block.classList.add('is-focused');
+        if (cell.querySelector('.np-bold')) {
+          const raw = readTableCellText(cell);
+          writeCellText(cell, raw, false);
+        }
       });
 
       cell.addEventListener('blur', () => {
+        const raw = readTableCellText(cell);
+        if (raw.includes('**')) {
+          writeCellText(cell, raw, true);
+        }
         window.setTimeout(() => {
           if (!block.contains(document.activeElement)) {
             block.classList.remove('is-focused');
@@ -520,7 +1034,7 @@ export function createTableBlockTools({
             sel.removeAllRanges();
             sel.addRange(range);
           } else {
-            writeCellText(cell, readTableCellText(cell) + normalized);
+            writeCellText(cell, readTableCellText(cell) + normalized, false);
           }
           scheduleSave();
           return;
@@ -544,7 +1058,7 @@ export function createTableBlockTools({
           for (let r = 0; r < pastedMatrix.length; r++) {
             for (let c = 0; c < pastedMatrix[r].length; c++) {
               const targetCell = getCellAt(rowIdx + r, colIdx + c);
-              if (targetCell) writeCellText(targetCell, pastedMatrix[r][c]);
+              if (targetCell) writeCellText(targetCell, pastedMatrix[r][c], targetCell !== document.activeElement);
             }
           }
           scheduleSave();
@@ -633,6 +1147,42 @@ export function createTableBlockTools({
       return td;
     }
 
+    block.addEventListener('keydown', (e) => {
+      if (selectionMode === 'none' || selectedIndices.size === 0) return;
+      if (e.target instanceof Element && e.target.closest('.np-table-cell')) return;
+
+      if (matchesKeybinding(e, 'notepadSave')) {
+        e.preventDefault();
+        e.stopPropagation();
+        void saveNowAsync({ flushAll: true });
+        return;
+      }
+
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        e.stopPropagation();
+        const indices = [...selectedIndices];
+        if (selectionMode === 'row') deleteSelectedRows(indices);
+        else if (selectionMode === 'col') deleteSelectedColumns(indices);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        clearHeaderSelection();
+      }
+    });
+
+    block.addEventListener('focusout', () => {
+      window.setTimeout(() => {
+        if (!block.contains(document.activeElement)) {
+          block.classList.remove('is-focused');
+          clearHeaderSelection();
+        }
+      }, 0);
+    });
+
     for (const row of rowsData) {
       insertRowAt(tbody.children.length, row);
     }
@@ -641,6 +1191,7 @@ export function createTableBlockTools({
     addColBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      clearHeaderSelection();
       const newColIdx = getColCount();
       commitDiscreteEdit(() => {
         insertColumnAt(newColIdx);
@@ -653,6 +1204,7 @@ export function createTableBlockTools({
     addRowBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      clearHeaderSelection();
       const newRowIdx = getRows().length;
       commitDiscreteEdit(() => {
         insertRowAt(newRowIdx);

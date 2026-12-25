@@ -1,0 +1,30 @@
+<Window x:Class="Viwer.QuickNoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Quick Note"
+        Width="560"
+        Height="440"
+        MinWidth="380"
+        MinHeight="280"
+        WindowStyle="None"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="CanResize"
+        WindowStartupLocation="Manual"
+        Background="#F4F5F7">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0,0,0,1"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border x:Name="OuterBorder"
+            BorderThickness="1"
+            BorderBrush="#D6DAE2"
+            SnapsToDevicePixels="True">
+        <wv2:WebView2 x:Name="Browser" />
+    </Border>
+</Window>

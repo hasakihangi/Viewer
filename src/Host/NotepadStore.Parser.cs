@@ -230,12 +230,14 @@ internal static partial class NotepadStore
                 if (TryResolveAssetPath(fullNote, rel, out var full))
                 {
                     FlushText();
+                    var (rects, crop) = ReadImageAnnotations(full);
                     blocks.Add(new NoteBlock
                     {
                         Type = "image",
                         File = NormalizeFileName(rel),
                         Path = full,
-                        Rects = ReadAnnotationRects(full)
+                        Rects = rects,
+                        Crop = crop
                     });
                     continue;
                 }
@@ -461,20 +463,37 @@ internal static partial class NotepadStore
 
     private static string GetAnnotationPath(string imageFullPath) => imageFullPath + ".data.json";
 
-    private static List<AnnotationRect>? ReadAnnotationRects(string imageFullPath)
+    private static AnnotationCrop? NormalizeCrop(AnnotationCrop? crop)
+    {
+        if (crop == null)
+            return null;
+        var x = Math.Clamp(crop.X, 0, 1);
+        var y = Math.Clamp(crop.Y, 0, 1);
+        var w = Math.Clamp(crop.W, 0, 1 - x);
+        var h = Math.Clamp(crop.H, 0, 1 - y);
+        if (w < 0.01 || h < 0.01)
+            return null;
+        if (x <= 0.0005 && y <= 0.0005 && w >= 0.9995 && h >= 0.9995)
+            return null;
+        return new AnnotationCrop { X = x, Y = y, W = w, H = h };
+    }
+
+    private static (List<AnnotationRect>? Rects, AnnotationCrop? Crop) ReadImageAnnotations(string imageFullPath)
     {
         try
         {
             var dataPath = GetAnnotationPath(imageFullPath);
             if (!File.Exists(dataPath))
-                return null;
+                return (null, null);
             var json = File.ReadAllText(dataPath, Utf8NoBom);
             var doc = JsonSerializer.Deserialize<AnnotationFile>(json, Options);
-            return doc?.Rects is { Count: > 0 } ? doc.Rects : null;
+            var rects = doc?.Rects is { Count: > 0 } ? doc.Rects : null;
+            var crop = NormalizeCrop(doc?.Crop);
+            return (rects, crop);
         }
         catch
         {
-            return null;
+            return (null, null);
         }
     }
 
@@ -487,8 +506,8 @@ internal static partial class NotepadStore
 
         lock (Gate)
         {
-            var rects = ReadAnnotationRects(fullImage) ?? [];
-            return JsonSerializer.Serialize(new { ok = true, rects }, Options);
+            var (rects, crop) = ReadImageAnnotations(fullImage);
+            return JsonSerializer.Serialize(new { ok = true, rects = rects ?? [], crop }, Options);
         }
     }
 
@@ -523,29 +542,81 @@ internal static partial class NotepadStore
             })
             .ToList();
 
+        var crop = NormalizeCrop(payload?.Crop);
+
         lock (Gate)
         {
             try
             {
                 var dataPath = GetAnnotationPath(fullImage);
-                if (rects.Count == 0)
+                if (rects.Count == 0 && crop == null)
                 {
                     if (File.Exists(dataPath))
                         File.Delete(dataPath);
                 }
                 else
                 {
-                    var fileObj = new AnnotationFile { Version = 1, Rects = rects };
+                    var fileObj = new AnnotationFile { Version = 1, Rects = rects, Crop = crop };
                     var outJson = JsonSerializer.Serialize(fileObj, new JsonSerializerOptions
                     {
                         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                        WriteIndented = true
+                        WriteIndented = true,
+                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
                     });
                     var temp = dataPath + ".tmp";
                     File.WriteAllText(temp, outJson, Utf8NoBom);
                     File.Move(temp, dataPath, overwrite: true);
                 }
-                return JsonSerializer.Serialize(new { ok = true, rects }, Options);
+                return JsonSerializer.Serialize(new { ok = true, rects, crop }, Options);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
+    }
+
+    public static string ApplyImageEdits(string? rootDir, string? notePath, string? fileOrPath, string? base64)
+    {
+        if (!TryResolveNotePath(rootDir, notePath, out _, out var fullNote))
+            return Fail("invalid-path");
+        if (!TryResolveAssetPath(fullNote, fileOrPath ?? "", out var fullImage) || !File.Exists(fullImage))
+            return Fail("invalid-asset");
+        if (string.IsNullOrWhiteSpace(base64))
+            return Fail("empty");
+
+        byte[] bytes;
+        try
+        {
+            var comma = base64.IndexOf(',');
+            var raw = comma >= 0 ? base64[(comma + 1)..] : base64;
+            bytes = Convert.FromBase64String(raw);
+            if (bytes.Length == 0)
+                return Fail("empty");
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex.Message);
+        }
+
+        lock (Gate)
+        {
+            try
+            {
+                var temp = fullImage + ".tmp";
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, fullImage, overwrite: true);
+
+                var dataPath = GetAnnotationPath(fullImage);
+                if (File.Exists(dataPath))
+                    File.Delete(dataPath);
+
+                return JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    file = Path.GetFileName(fullImage),
+                    path = fullImage
+                }, Options);
             }
             catch (Exception ex)
             {
@@ -558,6 +629,15 @@ internal static partial class NotepadStore
     {
         public int Version { get; set; } = 1;
         public List<AnnotationRect> Rects { get; set; } = [];
+        public AnnotationCrop? Crop { get; set; }
+    }
+
+    private sealed class AnnotationCrop
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double W { get; set; }
+        public double H { get; set; }
     }
 
     private sealed class AnnotationRect
@@ -581,6 +661,8 @@ internal static partial class NotepadStore
         public string File { get; set; } = "";
         public string Path { get; set; } = "";
         public List<AnnotationRect>? Rects { get; set; }
+        public AnnotationCrop? Crop { get; set; }
         public List<List<string>>? Rows { get; set; }
+        public string Syntax { get; set; } = "";
     }
 }

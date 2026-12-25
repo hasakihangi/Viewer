@@ -81,9 +81,11 @@ export interface AppState {
   lastPictureDirectory: string;
   notepadRootDirectory: string;
   notepadLastNotePath: string;
+  quickNoteFolder: string;
   notepadExpandedFolders: string[];
   notepadPinnedNotes: Record<string, string[]>;
   notepadOpenTabs: string[];
+  lastActiveTab: string;
   bottomBarHidden: boolean;
   sentenceRepeatCount: number;
   sentenceRepeatSpan: number;

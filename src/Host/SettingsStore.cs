@@ -6,6 +6,25 @@ using System.Windows;
 
 namespace Viwer.Host;
 
+internal sealed record SavedQuickNoteWindow(
+    double Left,
+    double Top,
+    double Width,
+    double Height);
+
+internal sealed record SavedNotepadWindow(
+    string RootDir,
+    List<string> Tabs,
+    string ActivePath,
+    double Left,
+    double Top,
+    double Width,
+    double Height,
+    bool Maximized,
+    bool Topmost,
+    string SidebarSide,
+    bool SidebarHidden);
+
 internal static class SettingsStore
 {
     private static readonly object Gate = new();
@@ -49,6 +68,47 @@ internal static class SettingsStore
         }
     }
 
+    public static void ApplyWindowBounds(
+        Window window,
+        double left,
+        double top,
+        double width,
+        double height,
+        bool maximized,
+        double fallbackWidth,
+        double fallbackHeight)
+    {
+        if (double.IsNaN(width) || double.IsInfinity(width) || double.IsNaN(height) || double.IsInfinity(height))
+            return;
+        if (width < 200 || height < 200)
+            return;
+
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = double.IsNaN(left) || double.IsInfinity(left) ? 0 : left;
+        window.Top = double.IsNaN(top) || double.IsInfinity(top) ? 0 : top;
+        window.Width = Math.Max(window.MinWidth, width);
+        window.Height = Math.Max(window.MinHeight, height);
+
+        var vLeft = SystemParameters.VirtualScreenLeft;
+        var vTop = SystemParameters.VirtualScreenTop;
+        var vRight = vLeft + SystemParameters.VirtualScreenWidth;
+        var vBottom = vTop + SystemParameters.VirtualScreenHeight;
+        var visible = window.Left < vRight - 80
+            && window.Top < vBottom - 80
+            && window.Left + 80 > vLeft
+            && window.Top + 40 > vTop;
+        if (!visible)
+        {
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            window.Width = Math.Max(window.MinWidth, fallbackWidth);
+            window.Height = Math.Max(window.MinHeight, fallbackHeight);
+        }
+        else if (maximized)
+        {
+            window.WindowState = WindowState.Maximized;
+        }
+    }
+
     public static void RestoreWindow(Window window)
     {
         JsonObject? root;
@@ -57,34 +117,159 @@ internal static class SettingsStore
         if (root == null || root["window"] is not JsonObject bounds)
             return;
 
-        var width = ReadDouble(bounds, "width");
-        var height = ReadDouble(bounds, "height");
-        if (width < 200 || height < 200)
+        ApplyWindowBounds(
+            window,
+            ReadDouble(bounds, "left"),
+            ReadDouble(bounds, "top"),
+            ReadDouble(bounds, "width"),
+            ReadDouble(bounds, "height"),
+            ReadBool(bounds, "maximized") == true,
+            fallbackWidth: 1100,
+            fallbackHeight: 720);
+    }
+
+    public static List<SavedNotepadWindow> ReadNotepadWindows()
+    {
+        var result = new List<SavedNotepadWindow>();
+        lock (Gate)
+        {
+            var root = TryRead();
+            if (root?["notepadWindows"] is not JsonArray arr)
+                return result;
+
+            foreach (var item in arr)
+            {
+                if (item is not JsonObject obj)
+                    continue;
+                var rootDir = ReadString(obj, "rootDir") ?? "";
+                if (string.IsNullOrWhiteSpace(rootDir))
+                    continue;
+
+                var tabs = new List<string>();
+                if (obj["tabs"] is JsonArray tabsArr)
+                {
+                    foreach (var tabNode in CleanStringList(tabsArr, 100))
+                    {
+                        if (tabNode != null)
+                        {
+                            try { tabs.Add(tabNode.GetValue<string>()); }
+                            catch { }
+                        }
+                    }
+                }
+                if (tabs.Count == 0)
+                    continue;
+
+                var activePath = ReadString(obj, "activePath") ?? "";
+                var sidebarSide = ReadString(obj, "sidebarSide") == "right" ? "right" : "left";
+                result.Add(new SavedNotepadWindow(
+                    RootDir: rootDir,
+                    Tabs: tabs,
+                    ActivePath: activePath,
+                    Left: ReadDouble(obj, "left"),
+                    Top: ReadDouble(obj, "top"),
+                    Width: ReadDouble(obj, "width"),
+                    Height: ReadDouble(obj, "height"),
+                    Maximized: ReadBool(obj, "maximized") == true,
+                    Topmost: ReadBool(obj, "topmost") == true,
+                    SidebarSide: sidebarSide,
+                    SidebarHidden: ReadBool(obj, "sidebarHidden") == true));
+                if (result.Count >= 32)
+                    break;
+            }
+        }
+        return result;
+    }
+
+    public static void SaveNotepadWindows(IReadOnlyList<SavedNotepadWindow> windows)
+    {
+        var arr = new JsonArray();
+        if (windows != null)
+        {
+            foreach (var win in windows)
+            {
+                if (string.IsNullOrWhiteSpace(win.RootDir) || win.Tabs == null || win.Tabs.Count == 0)
+                    continue;
+                var tabsArr = new JsonArray();
+                foreach (var tab in win.Tabs)
+                {
+                    if (!string.IsNullOrWhiteSpace(tab))
+                        tabsArr.Add(tab);
+                }
+                if (tabsArr.Count == 0)
+                    continue;
+
+                arr.Add(new JsonObject
+                {
+                    ["rootDir"] = win.RootDir,
+                    ["tabs"] = tabsArr,
+                    ["activePath"] = win.ActivePath ?? "",
+                    ["left"] = double.IsNaN(win.Left) || double.IsInfinity(win.Left) ? 0 : win.Left,
+                    ["top"] = double.IsNaN(win.Top) || double.IsInfinity(win.Top) ? 0 : win.Top,
+                    ["width"] = Math.Max(420, double.IsNaN(win.Width) || double.IsInfinity(win.Width) ? 860 : win.Width),
+                    ["height"] = Math.Max(320, double.IsNaN(win.Height) || double.IsInfinity(win.Height) ? 620 : win.Height),
+                    ["maximized"] = win.Maximized,
+                    ["topmost"] = win.Topmost,
+                    ["sidebarSide"] = win.SidebarSide == "right" ? "right" : "left",
+                    ["sidebarHidden"] = win.SidebarHidden
+                });
+                if (arr.Count >= 32)
+                    break;
+            }
+        }
+
+        lock (Gate)
+        {
+            var root = TryRead();
+            if (root == null)
+                return;
+            root["notepadWindows"] = arr;
+            Write(root);
+        }
+    }
+
+    public static SavedQuickNoteWindow? ReadQuickNoteWindow()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            if (root?["quickNoteWindow"] is not JsonObject obj)
+                return null;
+            var width = ReadDouble(obj, "width");
+            var height = ReadDouble(obj, "height");
+            if (width < 260 || height < 200)
+                return null;
+            return new SavedQuickNoteWindow(
+                Left: ReadDouble(obj, "left"),
+                Top: ReadDouble(obj, "top"),
+                Width: width,
+                Height: height);
+        }
+    }
+
+    public static void SaveQuickNoteWindow(Window window)
+    {
+        var source = window.WindowState == WindowState.Normal
+            ? new Rect(window.Left, window.Top, window.Width, window.Height)
+            : window.RestoreBounds;
+        if (double.IsNaN(source.Width) || double.IsInfinity(source.Width) || source.Width < 260)
+            return;
+        if (double.IsNaN(source.Height) || double.IsInfinity(source.Height) || source.Height < 200)
             return;
 
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Left = ReadDouble(bounds, "left");
-        window.Top = ReadDouble(bounds, "top");
-        window.Width = Math.Max(window.MinWidth, width);
-        window.Height = Math.Max(window.MinHeight, height);
-
-        var left = SystemParameters.VirtualScreenLeft;
-        var top = SystemParameters.VirtualScreenTop;
-        var right = left + SystemParameters.VirtualScreenWidth;
-        var bottom = top + SystemParameters.VirtualScreenHeight;
-        var visible = window.Left < right - 80
-            && window.Top < bottom - 80
-            && window.Left + 80 > left
-            && window.Top + 40 > top;
-        if (!visible)
+        lock (Gate)
         {
-            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            window.Width = 1100;
-            window.Height = 720;
-        }
-        else if (ReadBool(bounds, "maximized") == true)
-        {
-            window.WindowState = WindowState.Maximized;
+            var root = TryRead();
+            if (root == null)
+                return;
+            root["quickNoteWindow"] = new JsonObject
+            {
+                ["left"] = double.IsNaN(source.Left) || double.IsInfinity(source.Left) ? 0 : source.Left,
+                ["top"] = double.IsNaN(source.Top) || double.IsInfinity(source.Top) ? 0 : source.Top,
+                ["width"] = Math.Max(380, source.Width),
+                ["height"] = Math.Max(280, source.Height)
+            };
+            Write(root);
         }
     }
 
@@ -168,6 +353,12 @@ internal static class SettingsStore
         if (incoming.ContainsKey("notepadLastNotePath"))
             root["notepadLastNotePath"] = ReadString(incoming, "notepadLastNotePath") ?? "";
 
+        if (incoming.ContainsKey("quickNoteFolder"))
+            root["quickNoteFolder"] = ReadString(incoming, "quickNoteFolder") ?? "";
+
+        if (incoming.ContainsKey("quickNoteLastNotePath"))
+            root["quickNoteLastNotePath"] = ReadString(incoming, "quickNoteLastNotePath") ?? "";
+
         if (incoming["notepadExpandedFolders"] is JsonArray expandedFolders)
             root["notepadExpandedFolders"] = CleanStringList(expandedFolders, 500);
 
@@ -176,6 +367,9 @@ internal static class SettingsStore
 
         if (incoming["notepadOpenTabs"] is JsonArray openTabs)
             root["notepadOpenTabs"] = CleanStringList(openTabs, 100);
+
+        if (incoming.ContainsKey("lastActiveTab"))
+            root["lastActiveTab"] = ReadString(incoming, "lastActiveTab") ?? "";
 
         var bottomBarMode = ReadString(incoming, "bottomBarMode");
         if (bottomBarMode is "controls" or "lyrics")
@@ -223,6 +417,9 @@ internal static class SettingsStore
             if (rounded is 30 or 50 or 75 or 100)
                 root["subtitleReadingClarity"] = rounded;
         }
+
+        if (TryBool(incoming, "videoSubtitleBelow", out var videoSubtitleBelow))
+            root["videoSubtitleBelow"] = videoSubtitleBelow;
 
         if (TryDouble(incoming, "defaultImageScale", out var imageScale))
         {

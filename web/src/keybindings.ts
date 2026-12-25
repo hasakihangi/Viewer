@@ -26,6 +26,7 @@ export type KeybindingAction =
   | 'seekForward'
   | 'repeatPrev'
   | 'repeatNext'
+  | 'notepadNewNote'
   | 'notepadSave'
   | 'notepadUndo'
   | 'notepadRedo'
@@ -119,6 +120,7 @@ export const SHORTCUT_REGISTRY: readonly ShortcutSpec[] = [
   { id: 'repeatNext', scope: 'media', labelKey: 'kb.act.repeatNext', defaultKeys: ['ArrowRight'] },
 
   // Notepad
+  { id: 'notepadNewNote', scope: 'notepad', labelKey: 'kb.act.notepadNewNote', defaultKeys: ['Ctrl+N'] },
   { id: 'notepadSave', scope: 'notepad', labelKey: 'kb.act.notepadSave', defaultKeys: ['Ctrl+S'] },
   { id: 'notepadUndo', scope: 'notepad', labelKey: 'kb.act.notepadUndo', defaultKeys: ['Ctrl+Z'] },
   { id: 'notepadRedo', scope: 'notepad', labelKey: 'kb.act.notepadRedo', defaultKeys: ['Ctrl+Y', 'Ctrl+Shift+Z'] },

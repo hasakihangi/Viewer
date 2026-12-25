@@ -386,6 +386,10 @@ internal static partial class NotepadStore
                     {
                         blocks.Add(new NoteBlock { Type = item.Type, Level = item.Level, Text = item.Text ?? "" });
                     }
+                    else if (item.Type == "divider")
+                    {
+                        blocks.Add(new NoteBlock { Type = "text", Text = "---" });
+                    }
                     else if (item.Type == "math")
                     {
                         blocks.Add(new NoteBlock { Type = "text", Text = $"$$\n{item.Text}\n$$" });
@@ -405,12 +409,37 @@ internal static partial class NotepadStore
                     else if (item.Type == "table" && item.Rows is { Count: > 0 })
                     {
                         var tabs = new string('\t', Math.Max(0, item.TabLevel));
-                        var rowLines = item.Rows.Select(r => tabs + string.Join("\t", r.Select(c => (c ?? "").Replace('\t', ' ').Replace("\r\n", "<br>").Replace("\n", "<br>").Replace("\r", "<br>"))));
-                        blocks.Add(new NoteBlock
+                        if (string.Equals(item.Syntax, "md", StringComparison.OrdinalIgnoreCase))
                         {
-                            Type = "text",
-                            Text = $"{tabs}@table\n{string.Join("\n", rowLines)}\n{tabs}@end"
-                        });
+                            var maxCols = Math.Max(1, item.Rows.Max(r => r?.Count ?? 0));
+                            string FormatMdRow(List<string>? row)
+                            {
+                                var cells = new List<string>(maxCols);
+                                for (var c = 0; c < maxCols; c++)
+                                {
+                                    var val = row != null && c < row.Count ? (row[c] ?? "") : "";
+                                    cells.Add(val.Replace("|", "\\|").Replace("\r\n", "<br>").Replace("\n", "<br>").Replace("\r", "<br>"));
+                                }
+                                return $"{tabs}| {string.Join(" | ", cells)} |";
+                            }
+                            var mdLines = new List<string>(item.Rows.Count + 1)
+                            {
+                                FormatMdRow(item.Rows[0]),
+                                $"{tabs}| {string.Join(" | ", Enumerable.Repeat("---", maxCols))} |"
+                            };
+                            for (var r = 1; r < item.Rows.Count; r++)
+                                mdLines.Add(FormatMdRow(item.Rows[r]));
+                            blocks.Add(new NoteBlock { Type = "text", Text = string.Join("\n", mdLines) });
+                        }
+                        else
+                        {
+                            var rowLines = item.Rows.Select(r => tabs + string.Join("\t", r.Select(c => (c ?? "").Replace('\t', ' ').Replace("\r\n", "<br>").Replace("\n", "<br>").Replace("\r", "<br>"))));
+                            blocks.Add(new NoteBlock
+                            {
+                                Type = "text",
+                                Text = $"{tabs}@table\n{string.Join("\n", rowLines)}\n{tabs}@end"
+                            });
+                        }
                     }
                     else
                     {
@@ -619,7 +648,8 @@ internal static partial class NotepadStore
                     Text = block.Text ?? "",
                     TabLevel = block.TabLevel,
                     Lang = block.Lang ?? "",
-                    Rows = block.Rows?.Select(r => new List<string>(r ?? [])).ToList()
+                    Rows = block.Rows?.Select(r => new List<string>(r ?? [])).ToList(),
+                    Syntax = block.Syntax ?? ""
                 });
             }
         }
@@ -686,12 +716,14 @@ internal static partial class NotepadStore
                             }
                         }
 
+                        var (rects, crop) = ReadImageAnnotations(destPath);
                         resultBlocks.Add(new NoteBlock
                         {
                             Type = "image",
                             File = fileName,
                             Path = destPath,
-                            Rects = ReadAnnotationRects(destPath)
+                            Rects = rects,
+                            Crop = crop
                         });
                     }
                     else
@@ -703,7 +735,8 @@ internal static partial class NotepadStore
                             Text = item.Text,
                             TabLevel = item.TabLevel,
                             Lang = item.Lang,
-                            Rows = item.Rows?.Select(r => new List<string>(r)).ToList()
+                            Rows = item.Rows?.Select(r => new List<string>(r)).ToList(),
+                            Syntax = item.Syntax
                         });
                     }
                 }
@@ -1238,6 +1271,7 @@ internal static partial class NotepadStore
         public string? ImageExt { get; set; }
         public string? AnnotJson { get; set; }
         public List<List<string>>? Rows { get; set; }
+        public string Syntax { get; set; } = "";
     }
 
     private sealed class MixedCopyPayload

@@ -2,12 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://i18n.local; img-src https://media.local https://i18n.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://i18n.local; img-src 'self' https://media.local https://i18n.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Note Pad</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="styles.css">
   <script defer src="vendor/katex/katex.min.js"></script>
+  <script defer src="vendor/mermaid/mermaid.min.js"></script>
 </head>
 <body class="np-popup-body">
   <div class="np-popup-app">

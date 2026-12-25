@@ -22,6 +22,12 @@ internal static partial class NotepadStore
     private const string AlbumSuffix = ".photo-album";
 
     public static event Action<string, string>? NoteChanged;
+    public static event Action? TreeChanged;
+
+    private static void NotifyTreeChanged()
+    {
+        TreeChanged?.Invoke();
+    }
 
     public static string ListTreeNode(string? rootDir, string? folderPath)
     {
@@ -52,6 +58,8 @@ internal static partial class NotepadStore
             {
                 var info = new DirectoryInfo(dir);
                 if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
+                    continue;
+                if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (info.Name.EndsWith(".note", StringComparison.OrdinalIgnoreCase))
                 {
@@ -106,6 +114,8 @@ internal static partial class NotepadStore
             {
                 var info = new FileInfo(file);
                 if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
+                    continue;
+                if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 var logicalPath = Path.GetFullPath(info.FullName);
@@ -175,6 +185,8 @@ internal static partial class NotepadStore
                     catch { continue; }
                     if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0)
                         continue;
+                    if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     if (info.Name.EndsWith(".note", StringComparison.OrdinalIgnoreCase))
                     {
@@ -235,6 +247,75 @@ internal static partial class NotepadStore
 
             Walk(root, "");
             return JsonSerializer.Serialize(new { ok = true, rootDir = root, notes = results }, Options);
+        }
+        catch (Exception ex)
+        {
+            return Fail(ex.Message);
+        }
+    }
+
+    public static string ListAllFolders(string? rootDir)
+    {
+        if (!TryNormalizeRoot(rootDir, out var root))
+            return Fail("no-root");
+
+        try
+        {
+            var results = new List<object>
+            {
+                new
+                {
+                    name = PathUtil.DisplayName(root),
+                    path = root,
+                    relPath = "",
+                    depth = 0
+                }
+            };
+
+            void Walk(string dir, string relDir, int depth)
+            {
+                var subInfos = new List<DirectoryInfo>();
+                try
+                {
+                    foreach (var sub in Directory.EnumerateDirectories(dir))
+                    {
+                        DirectoryInfo info;
+                        try { info = new DirectoryInfo(sub); }
+                        catch { continue; }
+                        if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0)
+                            continue;
+                        if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (info.Name.EndsWith(".note", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (info.Name.EndsWith(AlbumSuffix, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        subInfos.Add(info);
+                    }
+                }
+                catch
+                {
+                    return;
+                }
+
+                subInfos.Sort((a, b) => PathUtil.NaturalCompare(a.Name, b.Name));
+                foreach (var info in subInfos)
+                {
+                    var nextRel = string.IsNullOrEmpty(relDir) ? info.Name : relDir + "/" + info.Name;
+                    var full = Path.GetFullPath(info.FullName);
+                    results.Add(new
+                    {
+                        name = info.Name,
+                        path = full,
+                        relPath = nextRel,
+                        depth
+                    });
+                    Walk(full, nextRel, depth + 1);
+                }
+            }
+
+            Walk(root, "", 1);
+            return JsonSerializer.Serialize(new { ok = true, rootDir = root, folders = results }, Options);
         }
         catch (Exception ex)
         {
@@ -352,44 +433,54 @@ internal static partial class NotepadStore
         if (!TryResolveInsideRoot(root, targetParent, out var fullParent) || !Directory.Exists(fullParent))
             return Fail("invalid-path");
 
-        var autoName = string.IsNullOrWhiteSpace(name) || name == "__auto__";
-        string cleanName;
+        var timestampName = string.Equals(name, "__timestamp__", StringComparison.Ordinal);
+        var autoName = !timestampName && (string.IsNullOrWhiteSpace(name) || name == "__auto__");
+        string cleanName = "";
         if (autoName)
         {
             cleanName = Localizer.T("notepad.untitled");
             if (string.IsNullOrWhiteSpace(cleanName))
                 cleanName = "Untitled";
         }
-        else if (!TryCleanItemName(name, out cleanName))
+        else if (!timestampName && !TryCleanItemName(name, out cleanName))
         {
             return Fail("invalid-name");
         }
 
+        string createdResult;
         lock (Gate)
         {
             try
             {
-                if (autoName)
+                string filePath;
+                if (timestampName)
                 {
-                    var candidate = cleanName;
-                    var index = 2;
-                    while (NoteExists(Path.GetFullPath(Path.Combine(fullParent, candidate + ".txt"))))
-                    {
-                        candidate = $"{cleanName} {index}";
-                        index++;
-                    }
-                    cleanName = candidate;
+                    (cleanName, filePath) = AllocateTimestampNotePath(fullParent, DateTime.Now);
                 }
+                else
+                {
+                    if (autoName)
+                    {
+                        var candidate = cleanName;
+                        var index = 2;
+                        while (NoteExists(Path.GetFullPath(Path.Combine(fullParent, candidate + ".txt"))))
+                        {
+                            candidate = $"{cleanName} {index}";
+                            index++;
+                        }
+                        cleanName = candidate;
+                    }
 
-                var filePath = Path.GetFullPath(Path.Combine(fullParent, cleanName + ".txt"));
-                if (NoteExists(filePath))
-                    return Fail("exists");
+                    filePath = Path.GetFullPath(Path.Combine(fullParent, cleanName + ".txt"));
+                    if (NoteExists(filePath))
+                        return Fail("exists");
+                }
 
                 var initialContent = PrependFrontmatter(
                     [$"create-time: {DateTime.Now.ToString(CreateTimeFormat, CultureInfo.InvariantCulture)}"],
                     "");
                 File.WriteAllText(filePath, initialContent, Utf8NoBom);
-                return JsonSerializer.Serialize(new
+                createdResult = JsonSerializer.Serialize(new
                 {
                     ok = true,
                     path = filePath,
@@ -401,6 +492,9 @@ internal static partial class NotepadStore
                 return Fail(ex.Message);
             }
         }
+
+        NotifyTreeChanged();
+        return createdResult;
     }
 
     public static string GetImageNoteInfo(string? rootDir, string? imagePath)
@@ -633,7 +727,9 @@ internal static partial class NotepadStore
                         }
                     }
 
-                    return JsonSerializer.Serialize(new
+                    SyncLinksOnPathChangedLocked(root, fullTarget, destFile, isFolder: false);
+
+                    var resultJson = JsonSerializer.Serialize(new
                     {
                         ok = true,
                         oldPath = fullTarget,
@@ -641,6 +737,8 @@ internal static partial class NotepadStore
                         name = cleanName,
                         isFolder = false
                     }, Options);
+                    NotifyTreeChanged();
+                    return resultJson;
                 }
 
                 if (Directory.Exists(fullTarget))
@@ -672,7 +770,9 @@ internal static partial class NotepadStore
                         }
                     }
 
-                    return JsonSerializer.Serialize(new
+                    SyncLinksOnPathChangedLocked(root, fullTarget, destDir, isFolder: true);
+
+                    var resultJson = JsonSerializer.Serialize(new
                     {
                         ok = true,
                         oldPath = fullTarget,
@@ -681,6 +781,8 @@ internal static partial class NotepadStore
                         isFolder = true,
                         isAlbum
                     }, Options);
+                    NotifyTreeChanged();
+                    return resultJson;
                 }
 
                 return Fail("missing");
@@ -732,7 +834,8 @@ internal static partial class NotepadStore
                     if (Directory.Exists(oldAssets))
                         Directory.Move(oldAssets, newAssets);
 
-                    return JsonSerializer.Serialize(new
+                    SyncLinksOnPathChangedLocked(root, fullSource, destFile, isFolder: false);
+                    var moveNoteJson = JsonSerializer.Serialize(new
                     {
                         ok = true,
                         oldPath = fullSource,
@@ -740,6 +843,8 @@ internal static partial class NotepadStore
                         destFolder = fullDestFolder,
                         isFolder = false
                     }, Options);
+                    NotifyTreeChanged();
+                    return moveNoteJson;
                 }
 
                 if (Directory.Exists(fullSource))
@@ -757,7 +862,8 @@ internal static partial class NotepadStore
                         return Fail("exists");
 
                     Directory.Move(fullSource, destDir);
-                    return JsonSerializer.Serialize(new
+                    SyncLinksOnPathChangedLocked(root, fullSource, destDir, isFolder: true);
+                    var moveDirJson = JsonSerializer.Serialize(new
                     {
                         ok = true,
                         oldPath = fullSource,
@@ -765,6 +871,8 @@ internal static partial class NotepadStore
                         destFolder = fullDestFolder,
                         isFolder = true
                     }, Options);
+                    NotifyTreeChanged();
+                    return moveDirJson;
                 }
 
                 return Fail("missing");
@@ -797,13 +905,19 @@ internal static partial class NotepadStore
                     {
                         try { Directory.Delete(assetsDir, recursive: true); } catch { }
                     }
-                    return JsonSerializer.Serialize(new { ok = true, path = fullTarget, isFolder = false }, Options);
+                    SyncLinksOnDeleteLocked(root, fullTarget, isFolder: false);
+                    var resultJson = JsonSerializer.Serialize(new { ok = true, path = fullTarget, isFolder = false }, Options);
+                    NotifyTreeChanged();
+                    return resultJson;
                 }
 
                 if (Directory.Exists(fullTarget))
                 {
                     Directory.Delete(fullTarget, recursive: true);
-                    return JsonSerializer.Serialize(new { ok = true, path = fullTarget, isFolder = true }, Options);
+                    SyncLinksOnDeleteLocked(root, fullTarget, isFolder: true);
+                    var resultJson = JsonSerializer.Serialize(new { ok = true, path = fullTarget, isFolder = true }, Options);
+                    NotifyTreeChanged();
+                    return resultJson;
                 }
 
                 return Fail("missing");
@@ -932,6 +1046,8 @@ internal static partial class NotepadStore
                 var info = new DirectoryInfo(sub);
                 if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
                     continue;
+                if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (info.Name.EndsWith(".note", StringComparison.OrdinalIgnoreCase))
                 {
                     var stem = info.Name[..^5];
@@ -945,6 +1061,8 @@ internal static partial class NotepadStore
             {
                 var info = new FileInfo(file);
                 if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
+                    continue;
+                if (string.Equals(info.Name, NoteDataDirName, StringComparison.OrdinalIgnoreCase))
                     continue;
                 return true;
             }

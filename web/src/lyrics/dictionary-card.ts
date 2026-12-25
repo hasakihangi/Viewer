@@ -1,5 +1,17 @@
 import { t } from '../i18n.js';
-import { pushModal, popModal, isModalOpen } from '../modal.js';
+import { iconSvg } from '../icons.js';
+import {
+  pushModal,
+  popModal,
+  isModalOpen,
+  showContextMenu,
+  hideContextMenu
+} from '../modal.js';
+import type { ContextMenuItem } from '../modal.js';
+import {
+  hasActiveSubtitles,
+  syncVideoSubtitleBelowLayout
+} from '../media/subtitles.js';
 import {
   formatMeaningHtml,
   getConfigFieldsForDict,
@@ -10,7 +22,7 @@ import {
 import type { DictDisplayConfig } from '../../vendor/dict/index.js';
 import {
   bridge, ui, state, hooks,
-  activeMedia, currentTrack, esc, positionPopup, saveNow
+  activeMedia, currentTrack, esc, saveNow
 } from '../state.js';
 import type {
   DictionaryInfo,
@@ -108,7 +120,7 @@ export function dismissWordCard(): boolean {
 }
 
 export function hideDictMenu(): void {
-  if (ui.dictMenu) ui.dictMenu.hidden = true;
+  hideContextMenu();
 }
 
 export function isDictPanelOpen(): boolean {
@@ -225,50 +237,75 @@ export function scheduleLyricLookup(): void {
   run();
 }
 
-function renderDictMenu(): void {
-  const parts: string[] = [];
+function buildDictMenuItems(): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [];
   const isVideo = state.queue.kind === 'video';
   const isVideoNormal = isVideo && !state.subtitleReading;
   const videoFolder = isVideo ? (state.queue.folderPath || state.videoFolder || '') : '';
 
   if (currentTrack()) {
     const label = ctx.hasLyricsNote() ? t('lyrics.openNote') : t('lyrics.addNote');
-    parts.push('<button type="button" data-lyrics-note="1">' + esc(label) + '</button>');
+    items.push({
+      label,
+      onSelect: () => {
+        const track = currentTrack();
+        if (track) ctx.openOrCreateLyricsNote(track);
+      }
+    });
   }
   if (isVideo && videoFolder) {
-    parts.push('<button type="button" data-open-video-playlist="1">' + esc(t('lyrics.openVideoPlaylist')) + '</button>');
+    items.push({
+      label: t('lyrics.openVideoPlaylist'),
+      onSelect: () => {
+        const folder = state.queue.folderPath || state.videoFolder || '';
+        if (folder) void hooks.openListTab?.('video', folder);
+      }
+    });
   }
   if (isVideoNormal) {
-    if (parts.length > 0) parts.push('<div class="menu-sep"></div>');
-    const below = !!state.videoSubtitleBelow;
-    parts.push(
-      '<button type="button" class="menu-check-item" data-video-sub-below="1" role="menuitemcheckbox" aria-checked="' + (below ? 'true' : 'false') + '">'
-      + '<span class="menu-check">' + (below ? '✓' : '') + '</span>'
-      + '<span class="menu-check-text">' + esc(t('lyrics.videoSubBelow')) + '</span>'
-      + '</button>'
-    );
+    if (hasActiveSubtitles()) {
+      items.push({ type: 'separator' });
+      items.push({
+        label: t('lyrics.videoSubBelow'),
+        checked: !!state.videoSubtitleBelow,
+        role: 'menuitemcheckbox',
+        onSelect: () => {
+          state.videoSubtitleBelow = !state.videoSubtitleBelow;
+          syncVideoSubtitleBelowLayout();
+          hooks.positionCueLine?.();
+          void saveNow();
+        }
+      });
+    }
   } else {
-    if (parts.length > 0) parts.push('<div class="menu-sep"></div>');
-    parts.push('<button type="button" data-dict-manage="1">' + esc(t('lyrics.dictManageMenu')) + '</button>');
+    items.push({ type: 'separator' });
+    items.push({
+      label: t('lyrics.dictManageMenu'),
+      onSelect: () => openDictPanel()
+    });
   }
 
   if (isVideo && state.subtitleReading) {
     const clarityPresets = [30, 50, 75, 100];
     const currentClarity = clarityPresets.includes(state.subtitleReadingClarity) ? state.subtitleReadingClarity : 30;
-    const clarityButtons = clarityPresets.map((pct) => {
-      const on = pct === currentClarity;
-      return '<button type="button" class="menu-check-item" data-video-clarity="' + pct + '" role="menuitemradio" aria-checked="' + (on ? 'true' : 'false') + '"><span class="menu-check">' + (on ? '✓' : '') + '</span><span class="menu-check-text">' + pct + '%</span></button>';
-    }).join('');
-    parts.push('<div class="menu-sep"></div>');
-    parts.push(
-      '<div class="menu-sub-wrap">'
-      + '<button type="button" class="menu-sub-trigger" data-clarity-submenu="1"><span>' + esc(t('lyrics.videoClarityMenu')) + '</span><span class="menu-sub-arrow" aria-hidden="true">▸</span></button>'
-      + '<div class="image-menu menu-sub-panel">' + clarityButtons + '</div>'
-      + '</div>'
-    );
+    items.push({ type: 'separator' });
+    items.push({
+      type: 'submenu',
+      label: t('lyrics.videoClarityMenu'),
+      items: clarityPresets.map((pct) => ({
+        label: `${pct}%`,
+        checked: pct === currentClarity,
+        role: 'menuitemradio',
+        onSelect: () => {
+          state.subtitleReadingClarity = pct;
+          applyVideoReadingClarity();
+          void saveNow();
+        }
+      }))
+    });
   }
 
-  ui.dictMenu.innerHTML = parts.join('');
+  return items;
 }
 
 function renderDictConfigPage(dict: DictionaryInfo): string {
@@ -578,14 +615,9 @@ function speakText(text: string): void {
 }
 
 export function showDictMenu(x: number, y: number): void {
-  hooks.hideAllMenus();
-  renderDictMenu();
-  positionPopup(ui.dictMenu, x, y);
-  const rect = ui.dictMenu.getBoundingClientRect();
-  const flip = rect.right + 200 > window.innerWidth;
-  ui.dictMenu.querySelectorAll('.menu-sub-wrap').forEach((subWrap) => {
-    subWrap.classList.toggle('flip-left', flip);
-  });
+  const items = buildDictMenuItems();
+  if (items.length === 0) return;
+  showContextMenu(x, y, items, { className: 'dict-menu' });
 }
 
 export function applyVideoReadingClarity(): void {
@@ -623,7 +655,7 @@ function buildWordHeaderHtml(
     : (state.speechVoices.length === 0
       ? (state.speechWarning || t('lyrics.noVoice'))
       : t('lyrics.speechDisabled'));
-  const speakBtn = '<button type="button" class="word-speak-btn" data-speak="' + esc(spoken) + '" title="' + esc(speakTitle) + '" aria-label="' + esc(t('lyrics.speakTitle')) + '"' + (canSpeak ? '' : ' disabled') + '><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-1.8-3.1v6.2A3.5 3.5 0 0 0 15.5 12zm2.5 0a6 6 0 0 1-3 5.2v-1.7a4.5 4.5 0 0 0 0-7V6.8A6 6 0 0 1 18 12z"/></svg></button>';
+  const speakBtn = '<button type="button" class="word-speak-btn" data-speak="' + esc(spoken) + '" title="' + esc(speakTitle) + '" aria-label="' + esc(t('lyrics.speakTitle')) + '"' + (canSpeak ? '' : ' disabled') + '>' + iconSvg('volume-high', 15) + '</button>';
   return '<div class="word-head-row"><p class="word-head">' + head + '</p>' + speakBtn + '</div>'
     + (reading ? '<p class="word-reading">' + esc(reading) + '</p>' : '')
     + (pos ? '<p class="word-pos">' + esc(pos) + '</p>' : '');
@@ -691,57 +723,6 @@ export function bindWordCardAndDictMenu(): void {
     const speakBtn = target?.closest<HTMLButtonElement>('.word-speak-btn');
     if (!speakBtn || speakBtn.disabled) return;
     speakText(speakBtn.dataset.speak || '');
-  });
-
-  ui.dictMenu?.addEventListener('click', (event: MouseEvent) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const noteBtn = target?.closest<HTMLElement>('[data-lyrics-note]');
-    if (noteBtn) {
-      hideDictMenu();
-      const track = currentTrack();
-      if (track) ctx.openOrCreateLyricsNote(track);
-      return;
-    }
-    const openPlaylistBtn = target?.closest<HTMLElement>('[data-open-video-playlist]');
-    if (openPlaylistBtn) {
-      hideDictMenu();
-      const folder = state.queue.folderPath || state.videoFolder || '';
-      if (folder) void hooks.openListTab?.('video', folder);
-      return;
-    }
-    const subBelowBtn = target?.closest<HTMLElement>('[data-video-sub-below]');
-    if (subBelowBtn) {
-      state.videoSubtitleBelow = !state.videoSubtitleBelow;
-      ui.viewLyrics.classList.toggle('sub-below', state.view === 'lyrics' && state.queue.kind === 'video' && !state.subtitleReading && state.videoSubtitleBelow);
-      hooks.positionCueLine?.();
-      saveNow();
-      hideDictMenu();
-      return;
-    }
-    const manageBtn = target?.closest<HTMLElement>('[data-dict-manage]');
-    if (manageBtn) {
-      hideDictMenu();
-      openDictPanel();
-      return;
-    }
-    const subTrigger = target?.closest<HTMLElement>('[data-clarity-submenu]');
-    if (subTrigger) {
-      event.stopPropagation();
-      const wrap = subTrigger.closest('.menu-sub-wrap');
-      if (wrap) wrap.classList.toggle('open');
-      return;
-    }
-    const clarityBtn = target?.closest<HTMLElement>('[data-video-clarity]');
-    if (clarityBtn) {
-      const pct = Number(clarityBtn.dataset.videoClarity);
-      if ([30, 50, 75, 100].includes(pct)) {
-        state.subtitleReadingClarity = pct;
-        applyVideoReadingClarity();
-        saveNow();
-        if (!ui.dictMenu.hidden) renderDictMenu();
-      }
-      return;
-    }
   });
 
   dictModalCloseBtn?.addEventListener('click', () => closeDictPanel(true));

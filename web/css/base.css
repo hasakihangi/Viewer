@@ -479,6 +479,10 @@ button:disabled { cursor: default; }
   opacity: 1;
 }
 
+.thumb-folder .thumb-fallback {
+  color: #B9A89E;
+}
+
 .thumb.has-preview .thumb-fallback {
   opacity: 0;
 }
