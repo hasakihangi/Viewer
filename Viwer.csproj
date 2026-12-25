@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
@@ -10,32 +9,27 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>Viwer</RootNamespace>
     <AssemblyName>Viwer</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>0.1.0</Version>
     <DefaultItemExcludes>$(DefaultItemExcludes);modules\**</DefaultItemExcludes>
   </PropertyGroup>
-
   <ItemGroup>
     <Page Remove="src\App.xaml" />
     <ApplicationDefinition Include="src\App.xaml" />
   </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="modules\dict\csharp\Dict.Core.csproj" />
     <ProjectReference Include="modules\i18n\csharp\I18n.Core.csproj" />
   </ItemGroup>
-
   <ItemGroup>
     <I18nTsInputs Include="modules\i18n\ts\src\**\*.ts;modules\i18n\ts\tsconfig.json" />
     <DictTsInputs Include="modules\dict\ts\src\**\*.ts;modules\dict\ts\tsconfig.json" />
     <ModalTsInputs Include="modules\modal\ts\src\**\*.ts;modules\modal\ts\tsconfig.json" />
     <WebTsInputs Include="web\src\**\*.ts;web\src\**\*.d.ts;web\tsconfig.json" />
   </ItemGroup>
-
   <Target Name="BuildI18nTs"
           BeforeTargets="AssignTargetPaths;BuildWebTs"
           Inputs="@(I18nTsInputs)"
@@ -43,7 +37,6 @@
           Condition="Exists('modules\i18n\ts\node_modules\.bin\tsc.cmd')">
     <Exec Command="npm run build" WorkingDirectory="modules\i18n\ts" />
   </Target>
-
   <Target Name="BuildDictTs"
           BeforeTargets="AssignTargetPaths;BuildWebTs"
           Inputs="@(DictTsInputs)"
@@ -61,7 +54,6 @@
           DestinationFiles="@(_DictDistFiles->'web\vendor\dict\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
-
   <Target Name="BuildModalTs"
           BeforeTargets="AssignTargetPaths;BuildWebTs"
           Inputs="@(ModalTsInputs)"
@@ -86,7 +78,6 @@
       </Content>
     </ItemGroup>
   </Target>
-
   <Target Name="BuildWebTs"
           BeforeTargets="AssignTargetPaths"
           Condition="Exists('web\tsconfig.json')">
@@ -102,7 +93,6 @@
       </Content>
     </ItemGroup>
   </Target>
-
   <ItemGroup>
     <Content Include="web\**\*" Exclude="web\src\**\*;web\node_modules\**\*;web\tsconfig.json;web\package.json;web\package-lock.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -126,5 +116,4 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
-
 </Project>
