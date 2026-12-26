@@ -1,5 +1,8 @@
 import { t } from './i18n.js';
 import { iconSvg } from './icons.js';
+import { showContextMenu, hideContextMenu } from './modal.js';
+import type { ContextMenuItem } from './modal.js';
+import { applyContextMenuLayout } from './context-menus.js';
 import {
   bridge, ui, audio, screen, playIcon, pauseIcon, modeOrder, modeLabel,
   state, hooks, emptyQueue, activeMedia, currentTrack,
@@ -1300,12 +1303,20 @@ function toggleSubtitleReading(): void {
 }
 
 export function hideNowMenu(): void {
-  ui.nowMenu.hidden = true;
+  if (ui.nowMenu) ui.nowMenu.hidden = true;
 }
 
 function showNowMenu(x: number, y: number): void {
   hooks.hideAllMenus();
-  positionPopup(ui.nowMenu, x, y);
+  showContextMenu(x, y, [
+    {
+      type: 'action',
+      label: t('media.viewCover'),
+      onSelect: () => {
+        if (state.coverPath) hooks.openCoverLightbox();
+      }
+    }
+  ]);
 }
 
 async function restoreQueueFor(
@@ -1516,7 +1527,7 @@ export function seekBy(deltaSeconds: number): void {
 }
 
 export function hideMediaMenu(): void {
-  ui.mediaMenu.hidden = true;
+  if (ui.mediaMenu) ui.mediaMenu.hidden = true;
   mediaMenuPath = '';
   mediaMenuPlaylistIndex = -1;
   if (ui.removeMediaPlaylistBtn) ui.removeMediaPlaylistBtn.hidden = true;
@@ -1526,8 +1537,24 @@ function showMediaMenu(x: number, y: number, path: string, playlistIndex = -1): 
   hooks.hideAllMenus();
   mediaMenuPath = path;
   mediaMenuPlaylistIndex = playlistIndex;
-  if (ui.removeMediaPlaylistBtn) ui.removeMediaPlaylistBtn.hidden = playlistIndex < 0;
-  positionPopup(ui.mediaMenu, x, y);
+  const itemsById: Record<string, ContextMenuItem | null> = {
+    reveal: {
+      type: 'action',
+      label: t('media.revealInExplorer'),
+      onSelect: () => {
+        if (path) void revealMedia(path);
+      }
+    },
+    removePlaylist: playlistIndex >= 0
+      ? {
+          type: 'action',
+          label: t('sidebar.remove'),
+          danger: true,
+          onSelect: () => removeMediaPlaylist(playlistIndex)
+        }
+      : null
+  };
+  showContextMenu(x, y, applyContextMenuLayout('mediaList', itemsById));
 }
 
 async function revealMedia(path: string): Promise<void> {

@@ -22,6 +22,8 @@ docs/                          架构与速查文档
 - [docs/config-and-storage.md](docs/config-and-storage.md)：数据目录、笔记磁盘格式与配置扩展
 - [docs/keybindings.md](docs/keybindings.md)：分集合快捷键架构与覆盖配置
 - [docs/bridge-contract.md](docs/bridge-contract.md)：前后端通信约定与消息类型
+- [docs/note-syntax.md](docs/note-syntax.md)：笔记文件格式、块级/行内语法、转义与粘贴解析规则
+- [docs/glossary.md](docs/glossary.md)：项目术语与前后端代码/DOM 命名对照
 
 > 维护约定：调整模块边界、存储格式或通信契约时同步更新对应文档；不记录易变的功能细节。
 

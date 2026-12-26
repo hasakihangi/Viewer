@@ -117,10 +117,10 @@
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
-  font-size: 15px;
-  line-height: 1.7;
-  --tab-w: 2em;
-  tab-size: var(--tab-w);
+  font-size: var(--editor-font-size, 15px);
+  line-height: var(--editor-line-height, 1.7);
+  letter-spacing: var(--editor-letter-spacing, 0.01em);
+  tab-size: var(--tab-w, 2em);
   color: var(--text);
   word-break: break-word;
   white-space: pre-wrap;
@@ -153,16 +153,16 @@
   margin-top: 0;
 }
 
-.np-h1 { font-size: 24px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
-.np-h2 { font-size: 20px; }
-.np-h3 { font-size: 17px; }
-.np-h4 { font-size: 15.5px; }
-.np-h5 { font-size: 14.5px; color: var(--muted); }
-.np-h6 { font-size: 13.5px; color: var(--muted); }
+.np-h1 { --np-h-size: 24px; font-size: var(--np-h-size); padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.np-h2 { --np-h-size: 20px; font-size: var(--np-h-size); }
+.np-h3 { --np-h-size: 17px; font-size: var(--np-h-size); }
+.np-h4 { --np-h-size: 15.5px; font-size: var(--np-h-size); }
+.np-h5 { --np-h-size: 14.5px; font-size: var(--np-h-size); color: var(--muted); }
+.np-h6 { --np-h-size: 13.5px; font-size: var(--np-h-size); color: var(--muted); }
 
 .np-heading::after {
   display: block;
-  margin-left: 0;
+  margin-left: 4px;
   margin-top: 2px;
   font-size: 11px;
   line-height: 1.1;
@@ -186,9 +186,9 @@
   content: "▾";
   position: absolute;
   left: -20px;
-  top: 0.12em;
+  top: 0;
   width: 16px;
-  height: 1.2em;
+  height: calc(var(--np-h-size, 15px) * 1.35);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -210,16 +210,6 @@
 .np-heading.has-close[data-collapsed="true"]::before {
   transform: rotate(-90deg);
   opacity: 0.9;
-}
-
-.np-heading.has-close::after {
-  pointer-events: auto;
-  cursor: pointer;
-  width: fit-content;
-}
-
-.np-heading.has-close:hover::after {
-  opacity: 0.78;
 }
 
 .np-h1[data-collapsed="true"]::after { content: ">  ···"; opacity: 0.78; }
@@ -1207,7 +1197,7 @@ html[data-theme-scheme="dark"] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: default;
+  cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
@@ -1261,6 +1251,10 @@ html[data-theme-scheme="dark"] {
   min-height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.qn-sheet .notepad-tail {
+  cursor: default;
 }
 
 .qn-editor {

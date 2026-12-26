@@ -1,9 +1,12 @@
 import type {
   ContextMenuActionItem,
+  ContextMenuCheckboxGroupItem,
   ContextMenuItem,
   ContextMenuOptions,
+  ContextMenuRadioItem,
   ContextMenuShowOptions,
-  ContextMenuSubmenuItem
+  ContextMenuSubmenuItem,
+  ContextMenuToggleItem
 } from './types.js';
 
 function normalizeItems(items: readonly ContextMenuItem[]): ContextMenuItem[] {
@@ -17,7 +20,12 @@ function normalizeItems(items: readonly ContextMenuItem[]): ContextMenuItem[] {
     if (item.type === 'submenu') {
       const children = normalizeItems(item.items);
       if (children.length === 0) continue;
-      result.push({ type: 'submenu', label: item.label, items: children });
+      result.push({ type: 'submenu', id: item.id, label: item.label, items: children });
+      continue;
+    }
+    if (item.type === 'checkbox-group') {
+      if (item.items.length === 0) continue;
+      result.push(item);
       continue;
     }
     result.push(item);
@@ -190,8 +198,89 @@ export class ContextMenuManager {
         container.appendChild(this.buildSubmenu(doc, item));
         continue;
       }
+      if (item.type === 'toggle' || item.type === 'radio') {
+        container.appendChild(this.buildRadioOrToggleButton(doc, item));
+        continue;
+      }
+      if (item.type === 'checkbox-group') {
+        container.appendChild(this.buildCheckboxGroup(doc, item));
+        continue;
+      }
       container.appendChild(this.buildActionButton(doc, item));
     }
+  }
+
+  private buildRadioOrToggleButton(
+    doc: Document,
+    item: ContextMenuToggleItem | ContextMenuRadioItem
+  ): HTMLButtonElement {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = item.checked ? 'menu-radio-item checked' : 'menu-radio-item';
+    btn.setAttribute('role', item.type === 'radio' ? 'menuitemradio' : 'menuitemcheckbox');
+    btn.setAttribute('aria-checked', item.checked ? 'true' : 'false');
+    if (item.disabled) btn.disabled = true;
+
+    const dot = doc.createElement('span');
+    dot.className = 'menu-radio-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const text = doc.createElement('span');
+    text.className = 'menu-check-text';
+    text.textContent = item.label;
+    btn.appendChild(dot);
+    btn.appendChild(text);
+
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (item.disabled) return;
+      if (item.closeOnSelect !== false) {
+        this.hide();
+      }
+      void item.onSelect();
+    });
+    return btn;
+  }
+
+  private buildCheckboxGroup(doc: Document, group: ContextMenuCheckboxGroupItem): HTMLDivElement {
+    const wrap = doc.createElement('div');
+    wrap.className = group.scrollable !== false ? 'menu-tags' : 'menu-checkbox-group';
+    if (group.label) {
+      const label = doc.createElement('div');
+      label.className = 'menu-label';
+      label.textContent = group.label;
+      wrap.appendChild(label);
+    }
+    for (const option of group.items) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = option.state !== 'none' ? 'menu-check-item checked' : 'menu-check-item';
+      btn.setAttribute('role', 'menuitemcheckbox');
+      btn.setAttribute(
+        'aria-checked',
+        option.state === 'all' ? 'true' : (option.state === 'some' ? 'mixed' : 'false')
+      );
+      if (option.disabled) btn.disabled = true;
+
+      const check = doc.createElement('span');
+      check.className = 'menu-check';
+      check.textContent = option.state === 'all' ? '✓' : (option.state === 'some' ? '–' : '');
+      const text = doc.createElement('span');
+      text.className = 'menu-check-text';
+      text.textContent = option.label;
+      btn.appendChild(check);
+      btn.appendChild(text);
+
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (option.disabled) return;
+        if (option.closeOnSelect === true) {
+          this.hide();
+        }
+        void option.onSelect();
+      });
+      wrap.appendChild(btn);
+    }
+    return wrap;
   }
 
   private buildActionButton(doc: Document, item: ContextMenuActionItem): HTMLButtonElement {
@@ -202,15 +291,16 @@ export class ContextMenuManager {
     if (item.danger) btn.classList.add('danger');
 
     if (item.checked !== undefined) {
-      btn.classList.add('menu-check-item');
+      btn.classList.add('menu-radio-item');
+      if (item.checked) btn.classList.add('checked');
       btn.setAttribute('aria-checked', item.checked ? 'true' : 'false');
-      const check = doc.createElement('span');
-      check.className = 'menu-check';
-      check.textContent = item.checked ? '✓' : '';
+      const dot = doc.createElement('span');
+      dot.className = 'menu-radio-dot';
+      dot.setAttribute('aria-hidden', 'true');
       const text = doc.createElement('span');
       text.className = 'menu-check-text';
       text.textContent = item.label;
-      btn.appendChild(check);
+      btn.appendChild(dot);
       btn.appendChild(text);
     } else {
       btn.textContent = item.label;

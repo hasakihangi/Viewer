@@ -126,6 +126,17 @@ internal sealed class NoteTabBarController
 
     public string ActiveTabPath => _activeNoteTabPath;
 
+    public string ActiveTabTitle
+    {
+        get
+        {
+            var activeNorm = NormalizeTabPath(_activeNoteTabPath);
+            if (string.IsNullOrEmpty(activeNorm))
+                return "";
+            return _noteTabs.FirstOrDefault(t => NormalizeTabPath(t.Path) == activeNorm)?.Title ?? "";
+        }
+    }
+
     public string RootDir => _rootDir;
 
     public event Action? TabsChanged;

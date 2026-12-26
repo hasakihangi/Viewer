@@ -269,6 +269,7 @@ export const state: AppState = {
   sidebarHidden: false,
   defaultImageScale: 1,
   debugMode: false,
+  contextMenuLayouts: {},
   imageListStates: {},
   mediaPlaylists: [],
   enabledDictionaries: [],
@@ -505,6 +506,7 @@ export function payload(): Record<string, unknown> {
     subtitleReadingClarity: state.subtitleReadingClarity,
     videoSubtitleBelow: state.videoSubtitleBelow,
     debugMode: state.debugMode,
+    contextMenuLayouts: state.contextMenuLayouts,
     sidebarSide: state.sidebarSide,
     sidebarHidden: state.sidebarHidden,
     defaultImageScale: state.defaultImageScale,
@@ -627,6 +629,16 @@ export function applySettings(settings: Record<string, unknown>): void {
   state.defaultImageScale = Math.max(1, Math.min(8, rawScale));
   state.debugMode = settings.debugMode === true;
   applyDebugMode();
+  const rawCtxLayouts = settings.contextMenuLayouts && typeof settings.contextMenuLayouts === 'object' && !Array.isArray(settings.contextMenuLayouts)
+    ? (settings.contextMenuLayouts as Record<string, unknown>)
+    : {};
+  const cleanCtxLayouts: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(rawCtxLayouts)) {
+    if (!k || !Array.isArray(v)) continue;
+    const list = v.filter((entry): entry is string => typeof entry === 'string' && !!entry.trim()).map((entry) => entry.trim());
+    if (list.length > 0) cleanCtxLayouts[k] = list;
+  }
+  state.contextMenuLayouts = cleanCtxLayouts;
   const rawImageListStates = settings.imageListStates && typeof settings.imageListStates === 'object' && !Array.isArray(settings.imageListStates)
     ? (settings.imageListStates as Record<string, unknown>)
     : {};

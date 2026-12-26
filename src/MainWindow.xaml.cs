@@ -354,6 +354,7 @@ public partial class MainWindow : Window
             };
             core.WebMessageReceived += OnWebMessage;
             core.AddHostObjectToScript("bridge", new FileBridge());
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeStore.BuildEarlyInitScript(ThemeStore.GetCurrent()));
             DictionaryService.Changed += OnDictionariesChanged;
             NotepadStore.NoteChanged += OnNotepadChanged;
             NotepadStore.TreeChanged += OnNotepadTreeChanged;

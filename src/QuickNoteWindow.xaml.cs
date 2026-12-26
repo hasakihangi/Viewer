@@ -18,6 +18,19 @@ public partial class QuickNoteWindow : Window
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint lpPoint);
 
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    private const int WM_NCLBUTTONDOWN = 0x00A1;
+    private const int HTCAPTION = 2;
+    private const int VK_LBUTTON = 0x01;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
@@ -36,7 +49,6 @@ public partial class QuickNoteWindow : Window
 
     private bool _webReady;
     private bool _pendingShowNotify;
-    private long _shownTick;
     private bool _boundsRestored;
     private readonly DispatcherTimer _saveBoundsTimer;
 
@@ -56,7 +68,6 @@ public partial class QuickNoteWindow : Window
 
         LocationChanged += (_, _) => ScheduleSaveBounds();
         SizeChanged += (_, _) => ScheduleSaveBounds();
-        Deactivated += OnDeactivated;
         Closing += (_, e) =>
         {
             if (!_isShuttingDown)
@@ -165,7 +176,6 @@ public partial class QuickNoteWindow : Window
     private void ShowPanel()
     {
         RestoreOrPositionBounds();
-        _shownTick = Environment.TickCount64;
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Topmost = true;
@@ -174,10 +184,11 @@ public partial class QuickNoteWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)
             SetForegroundWindow(hwnd);
-        Browser.Focus();
 
         if (_webReady)
         {
+            Browser.Visibility = Visibility.Visible;
+            Browser.Focus();
             PostMessage(new { type = "quickNoteShown" });
         }
         else
@@ -194,15 +205,6 @@ public partial class QuickNoteWindow : Window
             SettingsStore.SaveQuickNoteWindow(this);
         PostMessage(new { type = "quickNoteWillHide" });
         Hide();
-    }
-
-    private void OnDeactivated(object? sender, EventArgs e)
-    {
-        if (!IsVisible || _isShuttingDown)
-            return;
-        if (Environment.TickCount64 - _shownTick < 180)
-            return;
-        HidePanel();
     }
 
     private void ScheduleSaveBounds()
@@ -256,9 +258,11 @@ public partial class QuickNoteWindow : Window
             };
             core.WebMessageReceived += OnWebMessage;
             core.AddHostObjectToScript("bridge", new FileBridge());
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeStore.BuildEarlyInitScript(ThemeStore.GetCurrent()));
             core.NavigationCompleted += (_, _) =>
             {
                 _webReady = true;
+                Browser.Visibility = Visibility.Visible;
                 if (_pendingShowNotify && IsVisible)
                 {
                     _pendingShowNotify = false;
@@ -268,7 +272,6 @@ public partial class QuickNoteWindow : Window
             };
 
             core.Navigate($"https://app.local/quick-note.html?windowId={Uri.EscapeDataString(QuickWindowId)}");
-            Browser.Focus();
         }
         catch
         {
@@ -320,7 +323,13 @@ public partial class QuickNoteWindow : Window
         {
             Dispatcher.InvokeAsync(() =>
             {
-                try { DragMove(); } catch { }
+                if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
+                    return;
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero)
+                    return;
+                ReleaseCapture();
+                SendMessage(hwnd, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
             });
         }
     }

@@ -137,6 +137,7 @@ internal static class ThemeStore
                     Labels = labels,
                     ColorScheme = colorScheme,
                     IsUser = isUser,
+                    SourcePath = file,
                     Colors = colors,
                     TitleBar = titleBar
                 };
@@ -147,6 +148,36 @@ internal static class ThemeStore
             }
         }
     }
+    public static string BuildEarlyInitScript(ThemeDefinition theme)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            id = theme.Id,
+            colorScheme = theme.ColorScheme,
+            colors = theme.Colors
+        }, JsonOptions);
+        return $$"""
+            (function(){
+              try {
+                var t = {{payload}};
+                var r = document.documentElement;
+                if (!r) return;
+                if (t.colorScheme === 'dark' || t.colorScheme === 'light') {
+                  r.style.colorScheme = t.colorScheme;
+                  r.dataset.themeScheme = t.colorScheme;
+                }
+                if (t.id) r.dataset.theme = t.id;
+                if (t.colors) {
+                  for (var k in t.colors) {
+                    if (k.indexOf('--') === 0 && typeof t.colors[k] === 'string') {
+                      r.style.setProperty(k, t.colors[k]);
+                    }
+                  }
+                }
+              } catch (e) {}
+            })();
+            """;
+    }
 }
 
 internal sealed class ThemeDefinition
@@ -156,6 +187,7 @@ internal sealed class ThemeDefinition
     public Dictionary<string, string> Labels { get; set; } = new();
     public string ColorScheme { get; set; } = "light";
     public bool IsUser { get; set; }
+    public string SourcePath { get; set; } = "";
     public Dictionary<string, string> Colors { get; set; } = new();
     public TitleBarTheme TitleBar { get; set; } = new();
 

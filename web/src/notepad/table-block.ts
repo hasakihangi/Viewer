@@ -8,6 +8,7 @@ export interface TableBlockOptions {
 }
 
 export interface TableMenuItem {
+  id: string;
   label: string;
   danger?: boolean;
   onClick: () => unknown;
@@ -545,6 +546,7 @@ export function createTableBlockTools({
         if (targets.length === 1) {
           items.push(
             {
+              id: 'insertColLeft',
               label: t('notepad.tableInsertColLeft'),
               onClick: () => {
                 commitDiscreteEdit(() => {
@@ -556,6 +558,7 @@ export function createTableBlockTools({
               }
             },
             {
+              id: 'insertColRight',
               label: t('notepad.tableInsertColRight'),
               onClick: () => {
                 commitDiscreteEdit(() => {
@@ -569,11 +572,13 @@ export function createTableBlockTools({
           );
         }
         items.push({
+          id: 'deleteCol',
           label: targets.length > 1 ? t('notepad.tableDeleteCols', { n: targets.length }) : t('notepad.tableDeleteCol'),
           danger: true,
           onClick: () => deleteSelectedColumns(targets)
         });
         items.push({
+          id: 'deleteTable',
           label: t('notepad.tableDelete'),
           danger: true,
           onClick: () => deleteEntireTable()
@@ -677,6 +682,7 @@ export function createTableBlockTools({
         if (targets.length === 1) {
           items.push(
             {
+              id: 'insertRowAbove',
               label: t('notepad.tableInsertRowAbove'),
               onClick: () => {
                 commitDiscreteEdit(() => {
@@ -688,6 +694,7 @@ export function createTableBlockTools({
               }
             },
             {
+              id: 'insertRowBelow',
               label: t('notepad.tableInsertRowBelow'),
               onClick: () => {
                 commitDiscreteEdit(() => {
@@ -701,11 +708,13 @@ export function createTableBlockTools({
           );
         }
         items.push({
+          id: 'deleteRow',
           label: targets.length > 1 ? t('notepad.tableDeleteRows', { n: targets.length }) : t('notepad.tableDeleteRow'),
           danger: true,
           onClick: () => deleteSelectedRows(targets)
         });
         items.push({
+          id: 'deleteTable',
           label: t('notepad.tableDelete'),
           danger: true,
           onClick: () => deleteEntireTable()
@@ -1079,6 +1088,7 @@ export function createTableBlockTools({
 
         const items: TableMenuItem[] = [
           {
+            id: 'insertRowAbove',
             label: t('notepad.tableInsertRowAbove'),
             onClick: () => {
               commitDiscreteEdit(() => {
@@ -1089,6 +1099,7 @@ export function createTableBlockTools({
             }
           },
           {
+            id: 'insertRowBelow',
             label: t('notepad.tableInsertRowBelow'),
             onClick: () => {
               commitDiscreteEdit(() => {
@@ -1099,6 +1110,7 @@ export function createTableBlockTools({
             }
           },
           {
+            id: 'insertColLeft',
             label: t('notepad.tableInsertColLeft'),
             onClick: () => {
               commitDiscreteEdit(() => {
@@ -1109,6 +1121,7 @@ export function createTableBlockTools({
             }
           },
           {
+            id: 'insertColRight',
             label: t('notepad.tableInsertColRight'),
             onClick: () => {
               commitDiscreteEdit(() => {
@@ -1122,6 +1135,7 @@ export function createTableBlockTools({
 
         if (getRows().length > 1) {
           items.push({
+            id: 'deleteRow',
             label: t('notepad.tableDeleteRow'),
             danger: true,
             onClick: () => deleteRowAt(rowIdx)
@@ -1129,12 +1143,14 @@ export function createTableBlockTools({
         }
         if (getColCount() > 1) {
           items.push({
+            id: 'deleteCol',
             label: t('notepad.tableDeleteCol'),
             danger: true,
             onClick: () => deleteColumnAt(colIdx)
           });
         }
         items.push({
+          id: 'deleteTable',
           label: t('notepad.tableDelete'),
           danger: true,
           onClick: () => deleteEntireTable()

@@ -1,6 +1,8 @@
 import { t } from './i18n.js';
 import { iconSvg } from './icons.js';
-import { pushModal, popModal } from './modal.js';
+import { pushModal, popModal, showContextMenu } from './modal.js';
+import type { ContextMenuItem } from './modal.js';
+import { applyContextMenuLayout } from './context-menus.js';
 import {
   bridge, ui, folderSvg, state, hooks, currentTrack,
   samePath, normPath, baseName, esc, mediaUrl, thumbUrl, positionPopup, saveNow, scheduleSave
@@ -15,6 +17,7 @@ import {
   renderTagSidebar,
   renderTagFilterPills,
   renderImageTagMenu,
+  buildImageTagMenuItem,
   clearTagFilter,
   toggleTagFilter,
   refreshTagFilter,
@@ -44,6 +47,7 @@ import {
   refreshEdges,
   stepLightbox,
   bindLightboxEvents,
+  addNoteForMenuImage,
   type CloseLightboxOptions,
   type LightboxRestoreState
 } from './pictures/lightbox.js';
@@ -792,34 +796,84 @@ function showImageMenu(x: number, y: number, entries: PictureEntry[], kind: stri
     && entries[0].kind === 'image'
     && !(state.lightbox && ui.lightboxNotePane && !ui.lightboxNotePane.hidden);
 
-  if (ui.addImageNoteBtn) ui.addImageNoteBtn.hidden = !canAddImageNote;
-  ui.newFolderBtn.hidden = filtering || paths.length > 0 || !state.dir?.path || !!state.dir.error;
-  ui.renameFolderBtn.hidden = !singleDir;
-  ui.revealInFolderBtn.hidden = !singleFilteredImage;
-  ui.copyImageBtn.hidden = paths.length === 0;
-  ui.cutImageBtn.hidden = filtering || paths.length === 0;
-  ui.deleteImageBtn.hidden = paths.length === 0;
-  ui.pasteImageBtn.hidden = !canPaste;
-
   menuEntries = entries.slice();
   menuTargets = paths.slice();
-  renderImageTagMenu(menuEntries);
 
-  const hasAny = (ui.addImageNoteBtn && !ui.addImageNoteBtn.hidden)
-    || !ui.newFolderBtn.hidden
-    || !ui.renameFolderBtn.hidden
-    || !ui.revealInFolderBtn.hidden
-    || !ui.copyImageBtn.hidden
-    || !ui.cutImageBtn.hidden
-    || !ui.pasteImageBtn.hidden
-    || !ui.deleteImageBtn.hidden
-    || !ui.imageTagMenu.hidden;
+  const itemsById: Record<string, ContextMenuItem | null> = {};
+  if (canAddImageNote) {
+    const targetEntry = entries[0];
+    itemsById.addNote = {
+      type: 'action',
+      label: t('pictures.menuAddNote'),
+      onSelect: () => { void addNoteForMenuImage(targetEntry); }
+    };
+  }
+  if (!filtering && paths.length === 0 && !!state.dir?.path && !state.dir.error) {
+    itemsById.newFolder = {
+      type: 'action',
+      label: t('pictures.menuNewFolder'),
+      onSelect: () => createMenuFolder()
+    };
+  }
+  if (singleDir) {
+    itemsById.rename = {
+      type: 'action',
+      label: t('sidebar.rename'),
+      onSelect: () => renameMenuFolder()
+    };
+  }
+  if (singleFilteredImage) {
+    itemsById.revealInFolder = {
+      type: 'action',
+      label: t('pictures.menuRevealInFolder'),
+      onSelect: () => { void revealFilteredImageInFolder(); }
+    };
+  }
+  if (paths.length > 0) {
+    itemsById.copy = {
+      type: 'action',
+      label: t('pictures.menuCopy'),
+      onSelect: () => { void stageMenuImages('copy'); }
+    };
+  }
+  if (!filtering && paths.length > 0) {
+    itemsById.cut = {
+      type: 'action',
+      label: t('pictures.menuCut'),
+      onSelect: () => { void stageMenuImages('cut'); }
+    };
+  }
+  if (canPaste) {
+    itemsById.paste = {
+      type: 'action',
+      label: t('pictures.menuPaste'),
+      onSelect: () => { void pasteMenuImages(); }
+    };
+  }
+  if (paths.length > 0) {
+    const deletePaths = paths.slice();
+    itemsById.delete = {
+      type: 'action',
+      label: t('pictures.menuDelete'),
+      danger: true,
+      onSelect: () => { void deleteImageFiles(deletePaths); }
+    };
+  }
+  const tagGroup = buildImageTagMenuItem(menuEntries, () => {
+    showImageMenu(x, y, entries, kind);
+  });
+  if (tagGroup) {
+    itemsById.tags = tagGroup;
+  }
 
-  if (!hasAny) {
+  const menuItems = applyContextMenuLayout('pictures', itemsById);
+  if (menuItems.length === 0) {
     hideImageMenu();
     return;
   }
-  positionPopup(ui.imageMenu, x, y);
+  showContextMenu(x, y, menuItems);
+  menuEntries = entries.slice();
+  menuTargets = paths.slice();
 }
 
 function createMenuFolder(): void {
@@ -1247,6 +1301,7 @@ export {
   renderTagSidebar,
   renderTagFilterPills,
   renderImageTagMenu,
+  buildImageTagMenuItem,
   clearTagFilter,
   toggleTagFilter,
   refreshTagFilter,

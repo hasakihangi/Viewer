@@ -1,7 +1,8 @@
 import { loadStrings, applyI18n, t } from './i18n.js';
 import { iconSvg } from './icons.js';
 import { bindContextMenu, showContextMenu, hideContextMenu, isContextMenuOpen } from './modal.js';
-import { bridge, samePath, baseName, esc } from './state.js';
+import { bridge, state, samePath, baseName, esc } from './state.js';
+import { applyContextMenuLayout, cleanContextMenuLayoutsMap } from './context-menus.js';
 import { createNotepadController } from './notepad/editor.js';
 import { readBlobAsDataUrl } from './notepad/utils.js';
 import { loadAndApplyThemes, applyThemeObject } from './theme.js';
@@ -14,6 +15,7 @@ interface QuickNoteSettings {
   quickNoteFolder?: string;
   quickNoteLastNotePath?: string;
   notepadPinnedNotes?: Record<string, string[]>;
+  contextMenuLayouts?: Record<string, string[]>;
 }
 
 interface PathResponse {
@@ -26,16 +28,16 @@ interface PathResponse {
 const params = new URLSearchParams(window.location.search);
 const windowId = params.get('windowId') || 'quick-note';
 
-const topbar = document.getElementById('qnTopbar');
 const titleBtn = document.getElementById('qnTitleBtn') as HTMLButtonElement | null;
 const titleInput = document.getElementById('qnTitleInput') as HTMLInputElement | null;
 const emptyEl = document.getElementById('qnEmpty');
 const scrollEl = document.getElementById('qnScroll');
 const editor = document.getElementById('qnEditor')!;
-const tail = document.getElementById('qnTail');
 const switcherEl = document.getElementById('qnSwitcher');
 const switcherListEl = document.getElementById('qnSwitcherList');
 const toastEl = document.getElementById('qnToast');
+
+type SwitcherMode = 'closed' | 'keyboard' | 'picker';
 
 let rootDir = '';
 let folderPath = '';
@@ -46,7 +48,7 @@ let mruPaths: string[] = [];
 
 let isRenaming = false;
 let renameCancelled = false;
-let switcherOpen = false;
+let switcherMode: SwitcherMode = 'closed';
 let switcherItems: NotepadTreeEntryItem[] = [];
 let switcherIndex = 0;
 
@@ -75,10 +77,57 @@ function postHostMessage(payload: Record<string, unknown>): void {
 
 const controller = createNotepadController({
   editor,
-  tail,
+  tail: null,
   toastEl,
   sourceWindowId: windowId
 });
+
+type CaretSnapshot = NonNullable<ReturnType<typeof controller.captureCaret>>;
+interface SavedCaretState {
+  caret: CaretSnapshot;
+  scrollTop: number;
+}
+
+const lastCaretByNote = new Map<string, SavedCaretState>();
+
+function rememberCurrentCaret(): void {
+  if (!notePath) return;
+  const caret = controller.captureCaret();
+  if (!caret) return;
+  lastCaretByNote.set(norm(notePath), {
+    caret,
+    scrollTop: scrollEl ? scrollEl.scrollTop : 0
+  });
+}
+
+function restoreOrFocusEditor(): void {
+  if (!notePath || isRenaming) return;
+  const saved = lastCaretByNote.get(norm(notePath));
+  if (saved && controller.restoreCaret(saved.caret)) {
+    if (scrollEl) scrollEl.scrollTop = saved.scrollTop;
+    return;
+  }
+  controller.focusEnd();
+}
+
+function hideQuickNotePanel(): void {
+  rememberCurrentCaret();
+  void controller.saveNowAsync();
+  postHostMessage({ type: 'quickNoteHide' });
+}
+
+function isNonNotePanelArea(target: EventTarget | null, clientX: number): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('#qnEditor')) return false;
+  if (target.closest('#qnTitleBtn, #qnTitleInput')) return false;
+  if (target.closest('#qnSwitcher')) return false;
+  if (target.closest('.image-menu')) return false;
+  if (scrollEl && target === scrollEl) {
+    const rect = scrollEl.getBoundingClientRect();
+    if (clientX > rect.left + scrollEl.clientWidth) return false;
+  }
+  return true;
+}
 
 function syncTitleUi(): void {
   if (!titleBtn) return;
@@ -118,8 +167,11 @@ async function saveQuickNoteLastPath(targetPath: string): Promise<void> {
 async function loadRawSettings(): Promise<QuickNoteSettings> {
   try {
     const raw: unknown = await bridge.loadSettings();
-    if (typeof raw === 'string' && raw) return JSON.parse(raw) as QuickNoteSettings;
-    if (raw && typeof raw === 'object') return raw as QuickNoteSettings;
+    let parsed: QuickNoteSettings = {};
+    if (typeof raw === 'string' && raw) parsed = JSON.parse(raw) as QuickNoteSettings;
+    else if (raw && typeof raw === 'object') parsed = raw as QuickNoteSettings;
+    state.contextMenuLayouts = cleanContextMenuLayoutsMap(parsed.contextMenuLayouts);
+    return parsed;
   } catch {
     // Ignore parse error.
   }
@@ -178,6 +230,7 @@ async function refreshFolderNotes(): Promise<NotepadTreeEntryItem[]> {
 
 async function openTargetNote(targetPath: string, focusEditor = true): Promise<void> {
   if (!rootDir || !targetPath) return;
+  rememberCurrentCaret();
   if (notePath && !samePath(notePath, targetPath)) {
     await controller.saveNowAsync();
   }
@@ -188,7 +241,7 @@ async function openTargetNote(targetPath: string, focusEditor = true): Promise<v
   await controller.loadNote(rootDir, targetPath);
   await saveQuickNoteLastPath(targetPath);
   if (focusEditor && !isRenaming) {
-    controller.focusEnd();
+    restoreOrFocusEditor();
   }
 }
 
@@ -274,7 +327,7 @@ async function syncAndLoadTargetNote(forceReload = false): Promise<void> {
     setEmptyState(false);
     syncTitleUi();
     touchMru(preferred.path);
-    if (!isRenaming) controller.focusEnd();
+    if (!isRenaming) restoreOrFocusEditor();
     return;
   }
 
@@ -301,7 +354,7 @@ function exitInlineRenameUi(focusEditor: boolean): void {
   if (titleInput) titleInput.hidden = true;
   syncTitleUi();
   if (focusEditor && notePath) {
-    controller.focusEnd();
+    restoreOrFocusEditor();
   }
 }
 
@@ -325,21 +378,26 @@ async function commitInlineRename(): Promise<void> {
   await controller.saveNowAsync();
   try {
     const oldPath = notePath;
+    const oldCaret = lastCaretByNote.get(norm(oldPath));
     const raw = await bridge.notepadRenameItem(rootDir, oldPath, nextName);
     const res = JSON.parse(raw || '{}') as PathResponse;
     if (res.ok && res.path) {
       notePath = res.path;
+      if (oldCaret) {
+        lastCaretByNote.delete(norm(oldPath));
+        lastCaretByNote.set(norm(notePath), oldCaret);
+      }
       mruPaths = mruPaths.map((p) => (samePath(p, oldPath) ? res.path! : p));
       touchMru(notePath);
       syncTitleUi();
       await saveQuickNoteLastPath(notePath);
       await refreshFolderNotes();
       await controller.loadNote(rootDir, notePath);
-      controller.focusEnd();
+      restoreOrFocusEditor();
     } else {
       syncTitleUi();
       controller.showToast(res.reason === 'exists' ? t('notepad.renameExists') : t('tags.renameFailed'));
-      controller.focusEnd();
+      restoreOrFocusEditor();
     }
   } catch {
     syncTitleUi();
@@ -405,6 +463,7 @@ async function deleteCurrentNote(): Promise<void> {
     const res = JSON.parse(raw || '{}') as PathResponse;
     if (!res.ok) return;
 
+    lastCaretByNote.delete(norm(target));
     mruPaths = mruPaths.filter((p) => !samePath(p, target));
     notePath = '';
     await refreshFolderNotes();
@@ -419,32 +478,46 @@ async function deleteCurrentNote(): Promise<void> {
   }
 }
 
-titleBtn?.addEventListener('dblclick', (event) => {
-  if (!notePath || !rootDir) return;
+titleBtn?.addEventListener('click', (event) => {
+  if (!notePath || !rootDir || isRenaming) return;
   event.preventDefault();
   event.stopPropagation();
-  startInlineRename();
+  if (isContextMenuOpen()) hideContextMenu();
+  if (switcherMode === 'picker') {
+    closeSwitcher(false);
+  } else {
+    openSwitcher('picker');
+  }
 });
 
 titleBtn?.addEventListener('contextmenu', (event) => {
   if (!notePath || !rootDir) return;
   event.preventDefault();
   event.stopPropagation();
-  showContextMenu(event.clientX, event.clientY, [
-    {
-      label: t('notepad.menuCopyPath'),
-      onSelect: () => void copyCurrentNotePath()
-    },
-    {
-      label: t('sidebar.rename'),
-      onSelect: () => startInlineRename()
-    },
-    {
-      label: t('pictures.menuDelete'),
-      danger: true,
-      onSelect: () => void deleteCurrentNote()
-    }
-  ]);
+  if (switcherMode !== 'closed') closeSwitcher(false);
+  rememberCurrentCaret();
+  showContextMenu(
+    event.clientX,
+    event.clientY,
+    applyContextMenuLayout('quickNoteTitle', {
+      copyPath: {
+        type: 'action',
+        label: t('notepad.menuCopyPath'),
+        onSelect: () => void copyCurrentNotePath()
+      },
+      rename: {
+        type: 'action',
+        label: t('sidebar.rename'),
+        onSelect: () => startInlineRename()
+      },
+      delete: {
+        type: 'action',
+        label: t('pictures.menuDelete'),
+        danger: true,
+        onSelect: () => void deleteCurrentNote()
+      }
+    })
+  );
 });
 
 // ============================================================================
@@ -495,13 +568,14 @@ function renderSwitcher(): void {
   activeEl?.scrollIntoView({ block: 'nearest' });
 }
 
-function openSwitcher(step: number): void {
+function openSwitcher(mode: Exclude<SwitcherMode, 'closed'>, step = 1): void {
   if (!switcherEl || !rootDir || !folderPath) return;
+  rememberCurrentCaret();
   switcherItems = buildSwitcherList();
   if (switcherItems.length === 0) return;
 
-  switcherOpen = true;
-  if (switcherItems.length === 1) {
+  switcherMode = mode;
+  if (mode === 'picker' || switcherItems.length === 1) {
     switcherIndex = 0;
   } else {
     switcherIndex = step >= 0 ? 1 : switcherItems.length - 1;
@@ -511,20 +585,20 @@ function openSwitcher(step: number): void {
 }
 
 function stepSwitcher(delta: number): void {
-  if (!switcherOpen || switcherItems.length === 0) return;
+  if (switcherMode === 'closed' || switcherItems.length === 0) return;
   switcherIndex = (switcherIndex + delta + switcherItems.length) % switcherItems.length;
   renderSwitcher();
 }
 
-function closeSwitcher(commit: boolean): void {
-  if (!switcherOpen) return;
+function closeSwitcher(commit: boolean, restoreFocus = true): void {
+  if (switcherMode === 'closed') return;
   const chosen = commit ? switcherItems[switcherIndex] : null;
-  switcherOpen = false;
+  switcherMode = 'closed';
   if (switcherEl) switcherEl.hidden = true;
   if (chosen && !samePath(chosen.path, notePath)) {
     void openTargetNote(chosen.path, true);
-  } else if (!isRenaming && notePath) {
-    controller.focusEnd();
+  } else if (restoreFocus && !isRenaming && notePath) {
+    restoreOrFocusEditor();
   }
 }
 
@@ -546,14 +620,50 @@ switcherEl?.addEventListener('mousedown', (event) => {
 });
 
 // ============================================================================
-// Window Drag, Keyboard, Drag-Drop & Host Messages
+// Window Drag, Right-Click Close, Caret Tracking, Keyboard & Host Messages
 // ============================================================================
 
-topbar?.addEventListener('mousedown', (event) => {
+document.addEventListener('selectionchange', () => {
+  rememberCurrentCaret();
+});
+
+scrollEl?.addEventListener('scroll', () => {
+  if (!notePath) return;
+  const key = norm(notePath);
+  const existing = lastCaretByNote.get(key);
+  if (existing) {
+    existing.scrollTop = scrollEl.scrollTop;
+  }
+});
+
+document.addEventListener('mousedown', (event) => {
   if (event.button !== 0) return;
-  const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('#qnTitleBtn, #qnTitleInput')) return;
+  if (switcherMode !== 'closed' || isContextMenuOpen()) return;
+  if (!isNonNotePanelArea(event.target, event.clientX)) return;
+  if (!isRenaming) {
+    rememberCurrentCaret();
+    event.preventDefault();
+  }
   postHostMessage({ type: 'quickNoteStartDrag' });
+});
+
+document.addEventListener('contextmenu', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  if (target.closest('#qnTitleBtn, #qnTitleInput')) return;
+  if (switcherMode !== 'closed') {
+    event.preventDefault();
+    closeSwitcher(false);
+    return;
+  }
+  if (target.closest('.image-menu')) return;
+  if (target.closest('#qnEditor')) return;
+  event.preventDefault();
+  if (isContextMenuOpen()) {
+    hideContextMenu();
+    return;
+  }
+  hideQuickNotePanel();
 });
 
 document.addEventListener('keydown', (event) => {
@@ -562,15 +672,16 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     event.stopPropagation();
     if (isRenaming) return;
-    if (!switcherOpen) {
-      openSwitcher(event.shiftKey ? -1 : 1);
+    if (switcherMode === 'closed') {
+      openSwitcher('keyboard', event.shiftKey ? -1 : 1);
     } else {
+      switcherMode = 'keyboard';
       stepSwitcher(event.shiftKey ? -1 : 1);
     }
     return;
   }
 
-  if (switcherOpen) {
+  if (switcherMode !== 'closed') {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -601,7 +712,7 @@ document.addEventListener('keydown', (event) => {
   if (!isRenaming && matchesKeybinding(event, 'notepadNewNote')) {
     event.preventDefault();
     event.stopPropagation();
-    if (switcherOpen) closeSwitcher(false);
+    if (switcherMode !== 'closed') closeSwitcher(false);
     void createTimestampNoteInFolder();
     return;
   }
@@ -616,14 +727,14 @@ document.addEventListener('keydown', (event) => {
 }, true);
 
 document.addEventListener('keyup', (event) => {
-  if (switcherOpen && event.key === 'Control') {
+  if (switcherMode === 'keyboard' && event.key === 'Control') {
     closeSwitcher(true);
   }
 }, true);
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.defaultPrevented) return;
-  if (switcherOpen) {
+  if (switcherMode !== 'closed') {
     event.preventDefault();
     closeSwitcher(false);
     return;
@@ -637,8 +748,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   event.preventDefault();
-  void controller.saveNowAsync();
-  postHostMessage({ type: 'quickNoteHide' });
+  hideQuickNotePanel();
 });
 
 scrollEl?.addEventListener('dragover', (event) => {
@@ -668,12 +778,19 @@ scrollEl?.addEventListener('drop', async (event) => {
 });
 
 window.addEventListener('blur', () => {
-  if (switcherOpen) closeSwitcher(false);
+  rememberCurrentCaret();
+  if (switcherMode !== 'closed') closeSwitcher(false, false);
   void controller.saveNowAsync();
 });
-window.addEventListener('pagehide', () => { void controller.saveNowAsync(); });
+window.addEventListener('pagehide', () => {
+  rememberCurrentCaret();
+  void controller.saveNowAsync();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) void controller.saveNowAsync();
+  if (document.hidden) {
+    rememberCurrentCaret();
+    void controller.saveNowAsync();
+  }
 });
 
 window.chrome?.webview?.addEventListener('message', async (event) => {
@@ -690,7 +807,8 @@ window.chrome?.webview?.addEventListener('message', async (event) => {
     return;
   }
   if (data.type === 'quickNoteWillHide') {
-    if (switcherOpen) closeSwitcher(false);
+    rememberCurrentCaret();
+    if (switcherMode !== 'closed') closeSwitcher(false, false);
     if (isContextMenuOpen()) hideContextMenu();
     if (isRenaming) {
       renameCancelled = true;

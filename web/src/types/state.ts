@@ -96,6 +96,7 @@ export interface AppState {
   sidebarHidden: boolean;
   defaultImageScale: number;
   debugMode: boolean;
+  contextMenuLayouts: Record<string, string[]>;
   imageListStates: Record<string, ImageListState>;
   mediaPlaylists: MediaPlaylistEntry[];
   enabledDictionaries: string[];

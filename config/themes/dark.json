@@ -22,10 +22,10 @@
     "--code-bg": "#14161A",
     "--code-border": "#2D313B",
     "--sidebar": "#18191C",
-    "--sidebar-text": "#C2C7D1",
+    "--sidebar-text": "#BAC0CB",
     "--line": "#2B2E36",
     "--line-strong": "#3B3F4A",
-    "--text": "#E6E8ED",
+    "--text": "#D2D5DC",
     "--muted": "#949BA8",
     "--accent": "#C46262",
     "--accent-hover": "#D27272",
@@ -40,6 +40,7 @@
     "--palette-bg": "#1E2026",
     "--palette-border": "#343842",
     "--palette-active": "#2B2F3A",
-    "--danger": "#CF6666"
+    "--danger": "#CF6666",
+    "--editor-letter-spacing": "0.015em"
   }
 }

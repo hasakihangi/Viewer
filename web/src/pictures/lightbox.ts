@@ -617,6 +617,27 @@ export async function stepLightbox(delta: number): Promise<void> {
   }
 }
 
+export async function addNoteForMenuImage(entry: PictureEntry): Promise<void> {
+  if (!entry || entry.kind !== 'image' || !isImageNoteCapable()) return;
+  const idx = deps.getEntries().findIndex((e) => e.kind === 'image' && samePath(e.path, entry.path));
+  if (idx >= 0 && (!state.lightbox || state.selectedIndex !== idx)) {
+    deps.selectEntry(idx, true);
+    state.selectedImage = entry.path;
+    state.lyricsBgReady = false;
+    resolveLyricsBackground();
+    state.lightbox = true;
+    state.lightboxMode = 'gallery';
+    ui.lightbox.classList.remove('cover-mode');
+    ui.lightbox.hidden = false;
+    resetLightboxZoom();
+    ui.lightboxImage.src = mediaUrl(entry.path);
+    ui.lightboxImage.alt = entry.name;
+    updateFolderArrows();
+    void refreshEdges();
+  }
+  await syncLightboxNoteForEntry(entry, { createIfMissing: true, focus: true });
+}
+
 export function bindLightboxEvents(): void {
   // Lightbox image load & stage resize tracking
   ui.lightboxImage.addEventListener('load', () => {

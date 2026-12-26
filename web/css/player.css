@@ -1731,6 +1731,39 @@ video.parked {
   white-space: nowrap;
 }
 
+.image-menu .menu-radio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-radio-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.75px solid var(--muted);
+  box-sizing: border-box;
+  flex: none;
+  transition: border-color 0.12s ease;
+}
+
+.image-menu .menu-radio-item.checked .menu-radio-dot {
+  border-color: var(--accent);
+}
+
+.image-menu .menu-radio-item.checked .menu-radio-dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

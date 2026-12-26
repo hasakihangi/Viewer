@@ -8,6 +8,7 @@ import {
   hideContextMenu
 } from '../modal.js';
 import type { ContextMenuItem } from '../modal.js';
+import { applyContextMenuLayout } from '../context-menus.js';
 import {
   hasActiveSubtitles,
   syncVideoSubtitleBelowLayout
@@ -238,74 +239,74 @@ export function scheduleLyricLookup(): void {
 }
 
 function buildDictMenuItems(): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [];
+  const itemsById: Record<string, ContextMenuItem | null> = {};
   const isVideo = state.queue.kind === 'video';
   const isVideoNormal = isVideo && !state.subtitleReading;
   const videoFolder = isVideo ? (state.queue.folderPath || state.videoFolder || '') : '';
 
   if (currentTrack()) {
     const label = ctx.hasLyricsNote() ? t('lyrics.openNote') : t('lyrics.addNote');
-    items.push({
+    itemsById.note = {
+      type: 'action',
       label,
       onSelect: () => {
         const track = currentTrack();
         if (track) ctx.openOrCreateLyricsNote(track);
       }
-    });
+    };
   }
   if (isVideo && videoFolder) {
-    items.push({
+    itemsById.openVideoPlaylist = {
+      type: 'action',
       label: t('lyrics.openVideoPlaylist'),
       onSelect: () => {
         const folder = state.queue.folderPath || state.videoFolder || '';
         if (folder) void hooks.openListTab?.('video', folder);
       }
-    });
+    };
   }
   if (isVideoNormal) {
     if (hasActiveSubtitles()) {
-      items.push({ type: 'separator' });
-      items.push({
+      itemsById.videoSubBelow = {
+        type: 'toggle',
         label: t('lyrics.videoSubBelow'),
         checked: !!state.videoSubtitleBelow,
-        role: 'menuitemcheckbox',
         onSelect: () => {
           state.videoSubtitleBelow = !state.videoSubtitleBelow;
           syncVideoSubtitleBelowLayout();
           hooks.positionCueLine?.();
           void saveNow();
         }
-      });
+      };
     }
   } else {
-    items.push({ type: 'separator' });
-    items.push({
+    itemsById.dictManage = {
+      type: 'action',
       label: t('lyrics.dictManageMenu'),
       onSelect: () => openDictPanel()
-    });
+    };
   }
 
   if (isVideo && state.subtitleReading) {
     const clarityPresets = [30, 50, 75, 100];
     const currentClarity = clarityPresets.includes(state.subtitleReadingClarity) ? state.subtitleReadingClarity : 30;
-    items.push({ type: 'separator' });
-    items.push({
+    itemsById.videoClarity = {
       type: 'submenu',
       label: t('lyrics.videoClarityMenu'),
       items: clarityPresets.map((pct) => ({
+        type: 'radio',
         label: `${pct}%`,
         checked: pct === currentClarity,
-        role: 'menuitemradio',
         onSelect: () => {
           state.subtitleReadingClarity = pct;
           applyVideoReadingClarity();
           void saveNow();
         }
       }))
-    });
+    };
   }
 
-  return items;
+  return applyContextMenuLayout('lyricsVideo', itemsById);
 }
 
 function renderDictConfigPage(dict: DictionaryInfo): string {

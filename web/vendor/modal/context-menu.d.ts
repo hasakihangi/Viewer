@@ -17,6 +17,8 @@ export declare class ContextMenuManager {
     bind(): () => void;
     private ensureElement;
     private renderItems;
+    private buildRadioOrToggleButton;
+    private buildCheckboxGroup;
     private buildActionButton;
     private buildSubmenu;
     private armClickSwallow;

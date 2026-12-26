@@ -75,7 +75,7 @@ public partial class NotepadWindow : Window
             Top = Math.Max(SystemParameters.VirtualScreenTop, positionDip.Value.Y - 16);
         }
 
-        Title = GetDisplayTitle(_initialActivePath) + " - Note Pad";
+        UpdateWindowTitle();
         UpdateSidebarButtonState();
         UpdateTopmostButtonState();
         ApplyThemeChrome(ThemeStore.GetCurrent());
@@ -90,7 +90,7 @@ public partial class NotepadWindow : Window
         };
         LocationChanged += (_, _) => ScheduleSaveAllOpenWindows();
         SizeChanged += (_, _) => ScheduleSaveAllOpenWindows();
-        _tabBar.TabsChanged += ScheduleSaveAllOpenWindows;
+        _tabBar.TabsChanged += OnTabsChanged;
         AppIcon.Changed += OnAppIconChanged;
         Localizer.Changed += OnLanguageChanged;
         ThemeStore.ThemeChanged += OnThemeChanged;
@@ -102,7 +102,7 @@ public partial class NotepadWindow : Window
             ThemeStore.ThemeChanged -= OnThemeChanged;
             NotepadStore.NoteChanged -= OnNoteChanged;
             NotepadStore.TreeChanged -= OnTreeChanged;
-            _tabBar.TabsChanged -= ScheduleSaveAllOpenWindows;
+            _tabBar.TabsChanged -= OnTabsChanged;
             OpenById.Remove(_windowId);
             OpenOrder.Remove(this);
             if (!_isShuttingDown)
@@ -116,6 +116,23 @@ public partial class NotepadWindow : Window
         if (name.EndsWith(".photo-album", StringComparison.OrdinalIgnoreCase))
             return name[..^".photo-album".Length];
         return Path.GetFileNameWithoutExtension(name);
+    }
+
+    private void OnTabsChanged()
+    {
+        UpdateWindowTitle();
+        ScheduleSaveAllOpenWindows();
+    }
+
+    private void UpdateWindowTitle()
+    {
+        var activeTitle = _tabBar.ActiveTabTitle;
+        if (string.IsNullOrWhiteSpace(activeTitle))
+        {
+            var path = !string.IsNullOrWhiteSpace(_tabBar.ActiveTabPath) ? _tabBar.ActiveTabPath : _initialActivePath;
+            activeTitle = GetDisplayTitle(path);
+        }
+        Title = string.IsNullOrWhiteSpace(activeTitle) ? "Note Pad" : $"{activeTitle} - Note Pad";
     }
 
     public static void OpenOrFocus(string rootDir, string notePath)
@@ -464,6 +481,12 @@ public partial class NotepadWindow : Window
             };
             core.WebMessageReceived += OnWebMessage;
             core.AddHostObjectToScript("bridge", new FileBridge());
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeStore.BuildEarlyInitScript(ThemeStore.GetCurrent()));
+            core.NavigationCompleted += (_, _) =>
+            {
+                Browser.Visibility = Visibility.Visible;
+                Browser.Focus();
+            };
             NotepadStore.NoteChanged += OnNoteChanged;
             NotepadStore.TreeChanged += OnTreeChanged;
 
@@ -471,7 +494,6 @@ public partial class NotepadWindow : Window
             var sidebarHiddenParam = _sidebarHidden ? "&sidebarHidden=1" : "";
             var url = $"https://app.local/index.html?mode=notepad&windowId={Uri.EscapeDataString(_windowId)}&root={Uri.EscapeDataString(_rootDir)}&note={Uri.EscapeDataString(_initialActivePath)}{tabParams}&sidebarSide={Uri.EscapeDataString(_sidebarSide)}{sidebarHiddenParam}";
             core.Navigate(url);
-            Browser.Focus();
         }
         catch
         {

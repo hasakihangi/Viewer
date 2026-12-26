@@ -1,5 +1,7 @@
 import { t } from '../i18n.js';
 import { showContextMenu, hideContextMenu } from '../modal.js';
+import type { ContextMenuItem } from '../modal.js';
+import { applyContextMenuLayout, type ContextMenuId } from '../context-menus.js';
 import { bridge, mediaUrl, samePath } from '../state.js';
 import { matchesKeybinding } from '../keybindings.js';
 import { openNoteImageLightbox, renderRectsToSvg, applyCropToImageFrame, normalizeCrop } from '../note-lightbox.js';
@@ -65,6 +67,7 @@ interface IndentLineInfo {
 }
 
 interface EditorMenuItem {
+  id: string;
   label: string;
   danger?: boolean;
   onClick: () => unknown;
@@ -99,7 +102,7 @@ export function createNotepadController({
   let activeMathBlock: NotepadBlockElement | null = null;
   let lastFocusedTextBlock: NotepadBlockElement | null = null;
   let isComposing = false;
-  let showEditorMenuFn: ((x: number, y: number, items: EditorMenuItem[]) => void) | null = null;
+  let showEditorMenuFn: ((x: number, y: number, items: EditorMenuItem[], menuId?: ContextMenuId) => void) | null = null;
 
   const history = createHistoryManager({
     editor,
@@ -315,7 +318,7 @@ export function createNotepadController({
     clearImageSelection: () => clearImageSelection(),
     clearCloseSelection: () => clearCloseSelection(),
     showEditorMenuItems: (x, y, items) => {
-      if (showEditorMenuFn) showEditorMenuFn(x, y, items);
+      if (showEditorMenuFn) showEditorMenuFn(x, y, items, 'notepadTable');
     }
   });
 
@@ -1929,9 +1932,14 @@ export function createNotepadController({
     const isHeadingFoldHit = (heading: NotepadBlockElement, clientX: number, clientY: number): boolean => {
       if (!heading.classList.contains('has-close')) return false;
       const rect = heading.getBoundingClientRect();
-      if (clientX < rect.left + 2) return true;
-      if (clientY >= rect.bottom - 18 && clientX <= rect.left + 96) return true;
-      return false;
+      const fontSize = parseFloat(getComputedStyle(heading).fontSize) || 15;
+      const lineHeight = fontSize * 1.35;
+      return (
+        clientX >= rect.left - 20 &&
+        clientX <= rect.left - 2 &&
+        clientY >= rect.top &&
+        clientY <= rect.top + lineHeight
+      );
     };
 
     editor.addEventListener('pointerdown', (event) => {
@@ -2521,18 +2529,24 @@ export function createNotepadController({
       });
     });
 
-    const showEditorMenuItems = (x: number, y: number, items: EditorMenuItem[]): void => {
-      showContextMenu(
-        x,
-        y,
-        items.map((item) => ({
+    const showEditorMenuItems = (
+      x: number,
+      y: number,
+      items: EditorMenuItem[],
+      menuId: ContextMenuId = 'notepadEditor'
+    ): void => {
+      const itemsById: Record<string, ContextMenuItem> = {};
+      for (const item of items) {
+        itemsById[item.id] = {
+          type: 'action',
           label: item.label,
           danger: item.danger,
           onSelect: () => {
             void item.onClick();
           }
-        }))
-      );
+        };
+      }
+      showContextMenu(x, y, applyContextMenuLayout(menuId, itemsById));
     };
     showEditorMenuFn = showEditorMenuItems;
 
@@ -2561,10 +2575,12 @@ export function createNotepadController({
           event.stopPropagation();
           showEditorMenuItems(event.clientX, event.clientY, [
             {
+              id: 'copy',
               label: t('pictures.menuCopy'),
               onClick: () => copyPlainTextToClipboard(text)
             },
             {
+              id: 'cut',
               label: t('pictures.menuCut'),
               onClick: async () => {
                 await copyPlainTextToClipboard(text);
@@ -2582,10 +2598,12 @@ export function createNotepadController({
           const blocks = extractSelectionBlocks(fragment);
           showEditorMenuItems(event.clientX, event.clientY, [
             {
+              id: 'copy',
               label: t('pictures.menuCopy'),
               onClick: () => clipboard.copyInternalPayload(blocks, text, images)
             },
             {
+              id: 'cut',
               label: t('pictures.menuCut'),
               onClick: async () => {
                 const ok = await clipboard.copyInternalPayload(blocks, text, images);
@@ -2605,14 +2623,17 @@ export function createNotepadController({
         selectImageBlock(figure);
         showEditorMenuItems(event.clientX, event.clientY, [
           {
+            id: 'copy',
             label: t('pictures.menuCopy'),
             onClick: () => clipboard.copySingleImage(figure.dataset.file || figure.dataset.path)
           },
           {
+            id: 'cut',
             label: t('pictures.menuCut'),
             onClick: () => clipboard.cutSingleImageBlock(figure)
           },
           {
+            id: 'delete',
             label: t('pictures.menuDelete'),
             danger: true,
             onClick: () => deleteBlockAndFocus(figure)
@@ -2655,6 +2676,98 @@ export function createNotepadController({
         placeCaret(last, true);
         last.scrollIntoView({ block: 'nearest' });
       }
+    },
+    captureCaret: (): {
+      blockIndex: number;
+      offset: number;
+      subKind: 'text' | 'code' | 'table';
+      row?: number;
+      col?: number;
+    } | null => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !editor.contains(sel.anchorNode)) {
+        return null;
+      }
+      const anchorEl = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode.parentElement;
+      const children = Array.from(editor.children) as NotepadBlockElement[];
+
+      const codeInput = anchorEl?.closest<HTMLElement>('.np-code-input');
+      if (codeInput && editor.contains(codeInput)) {
+        const block = codeInput.closest<NotepadBlockElement>('.np-code-block');
+        const blockIndex = block ? children.indexOf(block) : -1;
+        if (blockIndex >= 0) {
+          return { blockIndex, offset: getCaretOffsetIn(codeInput), subKind: 'code' };
+        }
+      }
+
+      const tableCell = anchorEl?.closest<HTMLElement>('.np-table-cell');
+      if (tableCell && editor.contains(tableCell)) {
+        const block = tableCell.closest<NotepadBlockElement>('.np-table-block');
+        const rowEl = tableCell.closest<HTMLElement>('.np-table-row');
+        const blockIndex = block ? children.indexOf(block) : -1;
+        if (block && rowEl && blockIndex >= 0) {
+          const rows = Array.from(block.querySelectorAll<HTMLElement>('.np-table-row'));
+          const row = rows.indexOf(rowEl);
+          const cells = Array.from(rowEl.querySelectorAll<HTMLElement>('.np-table-cell'));
+          const col = cells.indexOf(tableCell);
+          if (row >= 0 && col >= 0) {
+            return { blockIndex, offset: getCaretOffsetIn(tableCell), subKind: 'table', row, col };
+          }
+        }
+      }
+
+      const block = currentBlock();
+      if (!block) return null;
+      const blockIndex = children.indexOf(block);
+      if (blockIndex < 0) return null;
+      return { blockIndex, offset: getCaretOffsetIn(block), subKind: 'text' };
+    },
+    restoreCaret: (snapshot: {
+      blockIndex: number;
+      offset: number;
+      subKind: 'text' | 'code' | 'table';
+      row?: number;
+      col?: number;
+    } | null): boolean => {
+      if (!snapshot) return false;
+      ensureStructure();
+      const children = Array.from(editor.children) as NotepadBlockElement[];
+      if (children.length === 0) return false;
+      let block: NotepadBlockElement | null = children[Math.max(0, Math.min(snapshot.blockIndex, children.length - 1))];
+      if (block.classList.contains('np-folded-hidden')) {
+        block = prevVisibleSibling(block) || nextVisibleSibling(block);
+      }
+      if (!block) return false;
+
+      if (snapshot.subKind === 'code' && block.classList.contains('np-code-block')) {
+        const codeInput = block.querySelector<HTMLElement>('.np-code-input');
+        if (codeInput) {
+          codeInput.focus({ preventScroll: true });
+          placeCaretAtOffset(codeInput, snapshot.offset);
+          return true;
+        }
+      }
+
+      if (snapshot.subKind === 'table' && block.classList.contains('np-table-block')) {
+        const rows = Array.from(block.querySelectorAll<HTMLElement>('.np-table-row'));
+        const rowEl = rows[Math.max(0, Math.min(snapshot.row ?? 0, rows.length - 1))];
+        const cells = rowEl ? Array.from(rowEl.querySelectorAll<HTMLElement>('.np-table-cell')) : [];
+        const cell = cells[Math.max(0, Math.min(snapshot.col ?? 0, cells.length - 1))];
+        if (cell) {
+          cell.focus({ preventScroll: true });
+          placeCaretAtOffset(cell, snapshot.offset);
+          return true;
+        }
+      }
+
+      if (isAtomicBlock(block)) {
+        block = prevVisibleSibling(block) || nextVisibleSibling(block);
+      }
+      if (!block || isAtomicBlock(block)) return false;
+
+      editor.focus({ preventScroll: true });
+      placeCaretAtOffset(block, snapshot.offset);
+      return true;
     },
     getState: () => ({ rootDir, notePath, loaded, dirty }),
     clearAll: async () => {

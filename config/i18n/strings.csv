@@ -241,7 +241,7 @@ notepad.codePlaceholder,输入代码…,Enter code…,コードを入力…
 sidebar.newAlbum,新建相册,New Album,新規アルバム
 notepad.copiedInternal,已复制内容与 {n} 张图片（仅内部粘贴）,Copied text and {n} images (internal paste only),テキストと {n} 枚の画像をコピーしました（アプリ内貼り付け用）
 notepad.menuCopyToClipboard,复制到剪贴板,Copy to Clipboard,クリップボードにコピー
-notepad.menuCopyToNewNote,从剪贴板新建笔记,Copy To New Note,クリップボードから新規ノート
+notepad.menuCopyToNewNote,从剪贴板新建笔记,Paste To New Note,クリップボードから新規ノート
 notepad.clipboardEmpty,剪贴板为空,Clipboard is empty,クリップボードが空です
 titlebar.moveToNewWindow,移动到新建窗口,Move to New Window,新しいウィンドウに移動
 titlebar.moveSelectedToNewWindow,移动到新建窗口 ({n}),Move {n} Tabs to New Window,選択した {n} 件を新しいウィンドウに移動
@@ -408,3 +408,46 @@ notepad.noteInvalid,笔记名称无效,Invalid note name,ノート名が無効�
 notepad.tableDeleteRows,删除所选 {n} 行,Delete {n} Rows,選択した {n} 行を削除
 notepad.tableDeleteCols,删除所选 {n} 列,Delete {n} Columns,選択した {n} 列を削除
 notepad.menuDeleteBatch,删除 ({n} 项),Delete ({n} items),削除 ({n} 件)
+palette.cmdContextMenus,右键菜单设置,Context Menu Settings,コンテキストメニュー設定
+ctxMenu.title,右键菜单设置,Context Menu Settings,コンテキストメニュー設定
+ctxMenu.addSeparator,+ 分组横线,+ Divider,+ 区切り線
+ctxMenu.reset,恢复默认,Reset Default,既定に戻す
+ctxMenu.separatorLabel,分组横线,Divider,区切り線
+ctxMenu.moveUp,上移,Move Up,上へ移動
+ctxMenu.moveDown,下移,Move Down,下へ移動
+ctxMenu.removeSeparator,删除横线,Remove Divider,区切り線を削除
+ctxMenu.footerHint,拖拽或使用上下箭头调整顺序，可添加横线分组，更改立即生效,Drag or use arrows to reorder items and add dividers. Changes apply immediately.,ドラッグまたは矢印で並び替えや区切り線の追加ができます（即時反映）
+ctxMenu.kind.toggle,开关,Toggle,切替
+ctxMenu.kind.submenu,子菜单,Submenu,サブメニュー
+ctxMenu.kind.tags,标签,Tags,タグ
+ctxMenu.group.notepadTree,笔记目录树,Notepad Tree,ノートツリー
+ctxMenu.group.pictures,图片浏览,Pictures,画像ブラウザー
+ctxMenu.group.lyricsVideo,歌词与视频,Lyrics & Video,歌詞・動画
+ctxMenu.group.mediaList,媒体与播放列表,Media & Playlists,メディア・再生リスト
+ctxMenu.group.notepadEditor,笔记编辑器,Note Editor,ノートエディター
+ctxMenu.group.notepadTable,笔记表格,Note Table,ノートテーブル
+ctxMenu.group.quickNoteTitle,快速笔记标题,Quick Note Title,クイックノートタイトル
+theme.panelTitle,颜色主题与配置,Color Theme & Configuration,カラーテーマと設定
+theme.searchPlaceholder,搜索配置项、颜色或变量名…,Filter settings, colors, or CSS variables…,設定項目・色・変数名で検索…
+theme.sectionMeta,主题信息,Theme Info,テーマ情報
+theme.sectionTypography,字体与排版格式,Typography & Format,フォントと書式
+theme.sectionColors,颜色配置,Colors,カラー設定
+theme.sectionTitleBar,窗口标题栏,Window Title Bar,タイトルバー
+theme.metaId,主题 ID,Theme ID,テーマ ID
+theme.metaScheme,配色方案,Color Scheme,カラースキーム
+theme.metaSource,来源,Source,ソース
+theme.metaPath,配置文件,Config File,設定ファイル
+theme.sourceBuiltin,内置,Built-in,組み込み
+theme.sourceUser,用户自定义,User Custom,ユーザーカスタム
+theme.schemeDark,深色 (dark),Dark (dark),ダーク (dark)
+theme.schemeLight,浅色 (light),Light (light),ライト (light)
+theme.typoFontFamily,正文字体,Font Family,本文フォント
+theme.typoCodeFont,等宽代码字体,Code Font,等幅コードフォント
+theme.typoFontSize,正文字号,Font Size,本文サイズ
+theme.typoLineHeight,行高,Line Height,行の高さ
+theme.typoLetterSpacing,字间距,Letter Spacing,文字間隔
+theme.typoTabWidth,缩进宽度,Tab Width,タブ幅
+theme.typoSmoothing,字体平滑,Font Smoothing,フォント平滑化
+theme.previewSample,Aa Bb 123 — 正文字体、亮度与字间距效果预览,Aa Bb 123 — Sample body text with current color and spacing,Aa Bb 123 — 現在の文字色と文字間隔のプレビュー
+theme.emptyFilter,没有匹配的配置项,No matching configuration entries,一致する設定項目がありません
+theme.footerHint,只读检查视图：内置主题位于 config\themes\，可在 %APPDATA%\Viewer\themes\ 新增或覆写 JSON,Read-only inspector: built-in themes live in config\themes\; override or add custom JSON in %APPDATA%\Viewer\themes\,読み取り専用ビュー：組み込みテーマは config\themes\、カスタムは %APPDATA%\Viewer\themes\ に配置します

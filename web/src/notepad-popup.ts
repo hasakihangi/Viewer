@@ -1,6 +1,7 @@
 import { loadStrings, applyI18n, t } from './i18n.js';
 import { bindContextMenu } from './modal.js';
-import { bridge, samePath, baseName } from './state.js';
+import { bridge, state, samePath, baseName } from './state.js';
+import { cleanContextMenuLayoutsMap } from './context-menus.js';
 import { createNotepadController } from './notepad.js';
 import { loadAndApplyThemes, applyThemeObject } from './theme.js';
 import { loadKeybindings, matchesKeybinding } from './keybindings.js';
@@ -148,6 +149,13 @@ document.addEventListener('keydown', (event) => {
 
 void (async () => {
   await Promise.all([loadStrings(), loadAndApplyThemes(), loadKeybindings()]);
+  try {
+    const raw = await bridge.loadSettings();
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    state.contextMenuLayouts = cleanContextMenuLayoutsMap(parsed.contextMenuLayouts);
+  } catch {
+    // Use default layouts if settings cannot be read.
+  }
   applyI18n();
   bindContextMenu();
   syncTitleInput();

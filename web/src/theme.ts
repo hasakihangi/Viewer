@@ -4,6 +4,7 @@ import type { SetThemeResponse, ThemeDefinition, ThemeListResponse } from './typ
 
 let themes: ThemeDefinition[] = [];
 let currentThemeId = 'light';
+let appliedVarKeys = new Set<string>();
 
 export function getThemes(): ThemeDefinition[] {
   return themes;
@@ -11,6 +12,10 @@ export function getThemes(): ThemeDefinition[] {
 
 export function getCurrentThemeId(): string {
   return currentThemeId;
+}
+
+export function getCurrentTheme(): ThemeDefinition | undefined {
+  return themes.find((item) => item.id === currentThemeId) || themes[0];
 }
 
 export function getThemeLabel(theme: ThemeDefinition | null | undefined): string {
@@ -35,13 +40,21 @@ export function applyThemeObject(theme: ThemeDefinition | null | undefined): voi
     root.dataset.theme = theme.id;
     currentThemeId = theme.id;
   }
+  const nextKeys = new Set<string>();
   if (theme.colors && typeof theme.colors === 'object') {
     for (const [key, value] of Object.entries(theme.colors)) {
       if (key.startsWith('--') && typeof value === 'string') {
         root.style.setProperty(key, value);
+        nextKeys.add(key);
       }
     }
   }
+  for (const prevKey of appliedVarKeys) {
+    if (!nextKeys.has(prevKey)) {
+      root.style.removeProperty(prevKey);
+    }
+  }
+  appliedVarKeys = nextKeys;
 }
 
 export async function loadAndApplyThemes(): Promise<void> {

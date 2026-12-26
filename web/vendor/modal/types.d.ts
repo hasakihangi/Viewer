@@ -15,7 +15,8 @@ export interface ModalStackOptions {
     doc?: Document;
 }
 export interface ContextMenuActionItem {
-    type?: 'item';
+    type?: 'action' | 'item';
+    id?: string;
     label: string;
     danger?: boolean;
     disabled?: boolean;
@@ -24,15 +25,49 @@ export interface ContextMenuActionItem {
     closeOnSelect?: boolean;
     onSelect: () => void | Promise<void>;
 }
+export interface ContextMenuToggleItem {
+    type: 'toggle';
+    id?: string;
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    closeOnSelect?: boolean;
+    onSelect: () => void | Promise<void>;
+}
+export interface ContextMenuRadioItem {
+    type: 'radio';
+    id?: string;
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    closeOnSelect?: boolean;
+    onSelect: () => void | Promise<void>;
+}
+export interface ContextMenuCheckboxOption {
+    id?: string;
+    label: string;
+    state: 'all' | 'some' | 'none';
+    disabled?: boolean;
+    closeOnSelect?: boolean;
+    onSelect: () => void | Promise<void>;
+}
+export interface ContextMenuCheckboxGroupItem {
+    type: 'checkbox-group';
+    id?: string;
+    label?: string;
+    scrollable?: boolean;
+    items: readonly ContextMenuCheckboxOption[];
+}
 export interface ContextMenuSeparatorItem {
     type: 'separator';
 }
 export interface ContextMenuSubmenuItem {
     type: 'submenu';
+    id?: string;
     label: string;
     items: readonly ContextMenuItem[];
 }
-export type ContextMenuItem = ContextMenuActionItem | ContextMenuSeparatorItem | ContextMenuSubmenuItem;
+export type ContextMenuItem = ContextMenuActionItem | ContextMenuToggleItem | ContextMenuRadioItem | ContextMenuCheckboxGroupItem | ContextMenuSeparatorItem | ContextMenuSubmenuItem;
 export interface ContextMenuShowOptions {
     className?: string;
 }

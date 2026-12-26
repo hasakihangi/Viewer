@@ -45,6 +45,14 @@ import {
   openKeybindingsPanel,
   refreshKeybindingsPanelI18n
 } from './keybindings-panel.js';
+import {
+  bindContextMenusPanelEvents,
+  refreshContextMenusPanelI18n
+} from './context-menus-panel.js';
+import {
+  bindThemePanelEvents,
+  refreshThemePanel
+} from './theme-panel.js';
 import type { TagItem, ThemeDefinition } from './types/bridge.js';
 import type { AppHooks, BrowseKind, ViewKind } from './types/state.js';
 
@@ -457,6 +465,7 @@ function bindGlobalEvents(): void {
     }
     if (data.type === 'themeChanged' && data.theme) {
       applyThemeObject(data.theme);
+      refreshThemePanel();
       return;
     }
     if (data.type === 'languageChanged') {
@@ -481,6 +490,8 @@ function bindGlobalEvents(): void {
       void prepareVoices();
       refreshSettingsI18n();
       refreshKeybindingsPanelI18n();
+      refreshContextMenusPanelI18n();
+      refreshThemePanel();
       refreshDictPanelI18n();
       updateBottomLyrics(true);
       return;
@@ -598,6 +609,8 @@ async function init(): Promise<void> {
     bindNotepadEvents();
     bindPaletteEvents();
     bindKeybindingsPanelEvents();
+    bindContextMenusPanelEvents();
+    bindThemePanelEvents();
 
     let settings: Record<string, unknown> | null = null;
     try {
@@ -631,6 +644,7 @@ async function init(): Promise<void> {
   bindSettingsEvents();
   bindPaletteEvents();
   bindKeybindingsPanelEvents();
+  bindContextMenusPanelEvents();
 
   let settings: Record<string, unknown> | null = null;
   try {

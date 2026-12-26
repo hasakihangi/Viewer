@@ -7,6 +7,8 @@ import {
 } from './theme.js';
 import { getKeybinding, formatKeyCombo, matchesKeybinding } from './keybindings.js';
 import { openKeybindingsPanel } from './keybindings-panel.js';
+import { openContextMenusPanel } from './context-menus-panel.js';
+import { openThemePanel } from './theme-panel.js';
 import type { ThemeDefinition } from './types/bridge.js';
 
 interface NoteSearchEntry {
@@ -18,7 +20,7 @@ interface NoteSearchEntry {
 
 type PaletteItem =
   | { kind: 'note'; title: string; sub: string; badge?: string; path: string }
-  | { kind: 'command'; id: 'selectTheme' | 'viewKeybindings'; title: string; sub?: string; badge?: string; keywords: string; score?: number }
+  | { kind: 'command'; id: 'selectTheme' | 'viewKeybindings' | 'contextMenus'; title: string; sub?: string; badge?: string; keywords: string; score?: number }
   | { kind: 'theme'; title: string; sub: string; badge: string; theme: ThemeDefinition };
 
 const backdrop = document.getElementById('commandPalette');
@@ -136,7 +138,7 @@ function rebuildItems(): void {
     updatePlaceholder();
     const q = rawVal.slice(1).trim().toLowerCase();
     const kbKey = getKeybinding('openKeybindings');
-    const commands: Array<{ kind: 'command'; id: 'selectTheme' | 'viewKeybindings'; title: string; badge?: string; keywords: string }> = [
+    const commands: Array<{ kind: 'command'; id: 'selectTheme' | 'viewKeybindings' | 'contextMenus'; title: string; badge?: string; keywords: string }> = [
       {
         kind: 'command',
         id: 'selectTheme',
@@ -149,6 +151,12 @@ function rebuildItems(): void {
         title: t('palette.cmdKeybindings'),
         badge: kbKey ? formatKeyCombo(kbKey) : '',
         keywords: `${t('palette.cmdKeybindings')} keybindings shortcuts hotkeys keys 快捷键 按键 ショートカット`
+      },
+      {
+        kind: 'command',
+        id: 'contextMenus',
+        title: t('palette.cmdContextMenus'),
+        keywords: `${t('palette.cmdContextMenus')} context menu right click divider separator 右键菜单 菜单栏 排序 分组 横线 コンテキストメニュー`
       }
     ];
     items = commands
@@ -203,22 +211,20 @@ async function activateItem(index: number): Promise<void> {
   }
 
   if (item.kind === 'command' && item.id === 'selectTheme') {
-    await loadAndApplyThemes();
-    const all = getThemes();
-    previewRevertTheme = all.find((x) => x.id === getCurrentThemeId()) || null;
-    mode = 'themes';
-    if (input) {
-      input.value = '';
-      input.focus();
-    }
-    updatePlaceholder();
-    rebuildItems();
+    closePalette(false);
+    void openThemePanel();
     return;
   }
 
   if (item.kind === 'command' && item.id === 'viewKeybindings') {
     closePalette(false);
     openKeybindingsPanel();
+    return;
+  }
+
+  if (item.kind === 'command' && item.id === 'contextMenus') {
+    closePalette(false);
+    openContextMenusPanel();
     return;
   }
 

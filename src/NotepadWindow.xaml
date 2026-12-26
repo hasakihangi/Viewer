@@ -189,6 +189,6 @@
                 </DockPanel>
             </Grid>
         </Border>
-        <wv2:WebView2 x:Name="Browser" Grid.Row="1" />
+        <wv2:WebView2 x:Name="Browser" Grid.Row="1" Visibility="Hidden" />
     </Grid>
 </Window>

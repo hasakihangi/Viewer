@@ -163,6 +163,8 @@ export interface ThemeDefinition {
   name?: string;
   labels?: Record<string, string>;
   colorScheme?: 'dark' | 'light';
+  isUser?: boolean;
+  sourcePath?: string;
   colors?: Record<string, string>;
   titleBar?: Record<string, string>;
 }

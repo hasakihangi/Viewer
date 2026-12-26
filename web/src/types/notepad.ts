@@ -170,6 +170,14 @@ export interface NotepadControllerState {
   dirty: boolean;
 }
 
+export interface NotepadCaretBookmark {
+  blockIndex: number;
+  offset: number;
+  subKind: 'text' | 'code' | 'table';
+  row?: number;
+  col?: number;
+}
+
 export interface NotepadController {
   bind(): void;
   loadNote(newRootDir: string, newNotePath: string): Promise<NotepadLoadResponse>;
@@ -181,6 +189,8 @@ export interface NotepadController {
   renderBlocks(blocks: NoteBlock[]): void;
   insertImageBlockAtCaret(file: string, fullPath: string): void;
   focusEnd(): void;
+  captureCaret(): NotepadCaretBookmark | null;
+  restoreCaret(snapshot: NotepadCaretBookmark | null): boolean;
   getState(): NotepadControllerState;
   clearAll(): Promise<void>;
 }

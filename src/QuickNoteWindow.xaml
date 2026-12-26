@@ -25,6 +25,6 @@
             BorderThickness="1"
             BorderBrush="#D6DAE2"
             SnapsToDevicePixels="True">
-        <wv2:WebView2 x:Name="Browser" />
+        <wv2:WebView2 x:Name="Browser" Visibility="Hidden" />
     </Border>
 </Window>

@@ -1,14 +1,26 @@
 import { ContextMenuManager, ModalStack } from '../vendor/modal/index.js';
 import type {
+  ContextMenuActionItem,
+  ContextMenuCheckboxGroupItem,
+  ContextMenuCheckboxOption,
   ContextMenuItem,
+  ContextMenuRadioItem,
   ContextMenuShowOptions,
+  ContextMenuSubmenuItem,
+  ContextMenuToggleItem,
   ModalCloseReason,
   ModalEntry
 } from '../vendor/modal/index.js';
 
 export type {
+  ContextMenuActionItem,
+  ContextMenuCheckboxGroupItem,
+  ContextMenuCheckboxOption,
   ContextMenuItem,
+  ContextMenuRadioItem,
   ContextMenuShowOptions,
+  ContextMenuSubmenuItem,
+  ContextMenuToggleItem,
   ModalCloseReason,
   ModalEntry
 };

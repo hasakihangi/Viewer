@@ -1,4 +1,5 @@
 import { t } from '../i18n.js';
+import type { ContextMenuCheckboxGroupItem } from '../modal.js';
 import { bridge, ui, state, hooks, pageView, samePath, normPath, esc } from '../state.js';
 import type { NamedPath, TagItem, TagsLoadResponse } from '../types/bridge.js';
 import type { DirectoryEntryItem } from '../types/state.js';
@@ -130,6 +131,53 @@ export function renderTagFilterPills(): void {
     if (!tag) return '';
     return '<button type="button" class="tag-pill" data-unfilter-tag="' + esc(id) + '" title="' + esc(t('pictures.unfilterTitle')) + '">' + esc(tag.name) + ' <span>×</span></button>';
   }).join('');
+}
+
+export function buildImageTagMenuItem(
+  entries: PictureEntry[],
+  onToggled: () => void
+): ContextMenuCheckboxGroupItem | null {
+  if (deps.isAlbumMode()) return null;
+  const imagePaths = entries.filter((e) => e.kind === 'image').map((e) => e.path);
+  if (imagePaths.length === 0 || state.tags.length === 0) return null;
+
+  return {
+    type: 'checkbox-group',
+    id: 'tags',
+    label: t('pictures.menuTags'),
+    scrollable: true,
+    items: state.tags.map((tag) => {
+      let hit = 0;
+      for (const p of imagePaths) {
+        const assigned = state.tagAssignments[normPath(p)];
+        if (Array.isArray(assigned) && assigned.includes(tag.id)) hit += 1;
+      }
+      const mode: 'all' | 'some' | 'none' = hit === imagePaths.length ? 'all' : (hit > 0 ? 'some' : 'none');
+      return {
+        id: tag.id,
+        label: tag.name,
+        state: mode,
+        closeOnSelect: false,
+        onSelect: async () => {
+          const assigned = mode !== 'all';
+          try {
+            const res = JSON.parse(
+              await bridge.setImageTag(JSON.stringify({ paths: imagePaths, tagId: tag.id, assigned }))
+            ) as TagMutationResponse;
+            if (res?.ok && res.state) {
+              applyTagState(res.state);
+              onToggled();
+              if (isTagFiltering()) {
+                await refreshTagFilter({ lightbox: state.lightbox && state.lightboxMode === 'gallery' });
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      };
+    })
+  };
 }
 
 export function renderImageTagMenu(entries?: PictureEntry[]): void {

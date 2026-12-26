@@ -1,6 +1,8 @@
 import { t } from './i18n.js';
 import { iconSvg } from './icons.js';
-import { pushModal, popModal } from './modal.js';
+import { pushModal, popModal, showContextMenu } from './modal.js';
+import type { ContextMenuItem } from './modal.js';
+import { applyContextMenuLayout } from './context-menus.js';
 import {
   bridge, ui, state, hooks, windowId, samePath, baseName, esc, saveNow,
   scheduleSave as scheduleSettingsSave
@@ -1754,69 +1756,169 @@ export function bindNotepadEvents(): void {
   });
 
   const openTreeContextMenu = (event: MouseEvent, target: TreeMenuTarget): void => {
-    if (!ui.notepadTreeMenu) return;
     event.preventDefault();
     event.stopPropagation();
+    hooks.hideAllMenus();
 
     const isRoot = !!target.isRoot;
     const { isFolder, isAlbum, path: targetPath, batchItems } = target;
     const isBatch = !isRoot && Array.isArray(batchItems) && batchItems.length > 1;
     treeMenuTarget = target;
 
+    const copyTargetPath = async (): Promise<void> => {
+      if (!state.notepadRootDirectory) return;
+      try {
+        const raw = await bridge.notepadGetCopyPath(state.notepadRootDirectory, target.path);
+        const res = JSON.parse(raw || '{}') as NotepadPathResponse;
+        if (!res.ok || !res.path) {
+          mainController?.showToast(t('notepad.copyFailed'));
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(res.path);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = res.path;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        mainController?.showToast(t('notepad.copiedPath'));
+      } catch {
+        mainController?.showToast(t('notepad.copyFailed'));
+      }
+    };
+
+    const itemsById: Record<string, ContextMenuItem | null> = {};
+
     if (isBatch) {
       const allNotes = batchItems.every((e) => !e.isFolder && !e.isAlbum);
-      if (ui.npMenuPopout) ui.npMenuPopout.hidden = true;
-      if (ui.npMenuPin) {
-        ui.npMenuPin.hidden = !allNotes;
-        if (allNotes) {
-          const allPinned = batchItems.every((e) => isNotePinned(e.path));
-          ui.npMenuPin.textContent = allPinned ? t('notepad.menuUnpin') : t('notepad.menuPin');
-        }
+      if (allNotes) {
+        const allPinned = batchItems.every((e) => isNotePinned(e.path));
+        itemsById.pin = {
+          type: 'action',
+          label: allPinned ? t('notepad.menuUnpin') : t('notepad.menuPin'),
+          onSelect: async () => {
+            const notes = batchItems.filter((e) => !e.isFolder && !e.isAlbum);
+            if (notes.length === 0) return;
+            const shouldUnpin = notes.every((e) => isNotePinned(e.path));
+            for (const n of notes) {
+              const key = norm(n.path);
+              const parentKey = normParent(n.path);
+              if (!key || !parentKey) continue;
+              const list = [...getPinnedList(parentKey)];
+              const idx = list.indexOf(key);
+              if (shouldUnpin && idx >= 0) {
+                list.splice(idx, 1);
+                setPinnedList(parentKey, list);
+              } else if (!shouldUnpin && idx < 0) {
+                list.push(key);
+                setPinnedList(parentKey, list);
+              }
+            }
+            await saveNow();
+            await refreshNotepadTree();
+          }
+        };
       }
-      if (ui.npMenuNewLinkedNote) ui.npMenuNewLinkedNote.hidden = true;
-      if (ui.npMenuUnlink) ui.npMenuUnlink.hidden = true;
-      if (ui.npMenuNewNote) ui.npMenuNewNote.hidden = true;
-      if (ui.npMenuCopyToNewNote) ui.npMenuCopyToNewNote.hidden = true;
-      if (ui.npMenuQuickNoteFolder) ui.npMenuQuickNoteFolder.hidden = true;
-      if (ui.npMenuNewFolder) ui.npMenuNewFolder.hidden = true;
-      if (ui.npMenuNewAlbum) ui.npMenuNewAlbum.hidden = true;
-      if (ui.npMenuCopyPath) ui.npMenuCopyPath.hidden = true;
-      if (ui.npMenuReveal) ui.npMenuReveal.hidden = true;
-      if (ui.npMenuRename) ui.npMenuRename.hidden = true;
-      if (ui.npMenuDelete) {
-        ui.npMenuDelete.hidden = false;
-        ui.npMenuDelete.textContent = t('notepad.menuDeleteBatch', { n: batchItems.length });
-      }
+      itemsById.delete = {
+        type: 'action',
+        label: t('notepad.menuDeleteBatch', { n: batchItems.length }),
+        danger: true,
+        onSelect: () => deleteTargetsBatch(batchItems)
+      };
     } else {
-      if (ui.npMenuPopout) ui.npMenuPopout.hidden = isRoot || (isFolder && !isAlbum);
-      if (ui.npMenuPin) {
-        ui.npMenuPin.hidden = isRoot || isFolder;
-        if (!isRoot && !isFolder) {
-          ui.npMenuPin.textContent = isNotePinned(targetPath) ? t('notepad.menuUnpin') : t('notepad.menuPin');
+      if (!isRoot && (!isFolder || isAlbum)) {
+        itemsById.popout = {
+          type: 'action',
+          label: t('notepad.menuPopout'),
+          onSelect: async () => {
+            await saveNotepadNow();
+            await bridge.notepadOpenPopup(state.notepadRootDirectory, targetPath);
+          }
+        };
+      }
+      if (!isRoot && !isFolder) {
+        itemsById.pin = {
+          type: 'action',
+          label: isNotePinned(targetPath) ? t('notepad.menuUnpin') : t('notepad.menuPin'),
+          onSelect: () => togglePinNote(targetPath)
+        };
+        itemsById.newLinkedNote = {
+          type: 'action',
+          label: t('notepad.menuNewLinkedNote'),
+          onSelect: () => { void createNewLinkedNote(targetPath); }
+        };
+        if (getLinkedPair(targetPath)) {
+          itemsById.unlink = {
+            type: 'action',
+            label: t('notepad.menuUnlink'),
+            onSelect: () => { void unlinkNoteAndRefresh(targetPath); }
+          };
         }
       }
-      if (ui.npMenuNewLinkedNote) ui.npMenuNewLinkedNote.hidden = isRoot || isFolder;
-      if (ui.npMenuUnlink) ui.npMenuUnlink.hidden = isRoot || isFolder || !getLinkedPair(targetPath);
-      if (ui.npMenuNewNote) ui.npMenuNewNote.hidden = !isFolder || isAlbum;
-      if (ui.npMenuCopyToNewNote) ui.npMenuCopyToNewNote.hidden = !isFolder || isAlbum;
-      if (ui.npMenuQuickNoteFolder) ui.npMenuQuickNoteFolder.hidden = !isRoot;
-      if (ui.npMenuNewFolder) ui.npMenuNewFolder.hidden = !isFolder || isAlbum;
-      if (ui.npMenuNewAlbum) ui.npMenuNewAlbum.hidden = !isFolder || isAlbum;
-      if (ui.npMenuCopyPath) ui.npMenuCopyPath.hidden = false;
-      if (ui.npMenuReveal) ui.npMenuReveal.hidden = false;
-      if (ui.npMenuRename) ui.npMenuRename.hidden = isRoot;
-      if (ui.npMenuDelete) {
-        ui.npMenuDelete.hidden = isRoot;
-        ui.npMenuDelete.textContent = t('pictures.menuDelete');
+      if (isFolder && !isAlbum) {
+        itemsById.newNote = {
+          type: 'action',
+          label: t('sidebar.newNote'),
+          onSelect: () => { void createNewNoteInstant(targetPath); }
+        };
+        itemsById.copyToNewNote = {
+          type: 'action',
+          label: t('notepad.menuCopyToNewNote'),
+          onSelect: () => { void createNewNoteFromClipboard(targetPath); }
+        };
+        itemsById.newFolder = {
+          type: 'action',
+          label: t('sidebar.newFolder'),
+          onSelect: () => promptNewFolder(targetPath)
+        };
+        itemsById.newAlbum = {
+          type: 'action',
+          label: t('sidebar.newAlbum'),
+          onSelect: () => promptNewAlbum(targetPath)
+        };
+      }
+      if (isRoot) {
+        itemsById.quickNoteFolder = {
+          type: 'action',
+          label: t('notepad.menuQuickNoteFolder'),
+          onSelect: () => { void openQuickNoteFolderPicker(); }
+        };
+      }
+      itemsById.copyPath = {
+        type: 'action',
+        label: t('notepad.menuCopyPath'),
+        onSelect: () => copyTargetPath()
+      };
+      itemsById.reveal = {
+        type: 'action',
+        label: t('notepad.menuReveal'),
+        onSelect: () => {
+          if (state.notepadRootDirectory) {
+            bridge.notepadOpenFolder(state.notepadRootDirectory, targetPath).then(() => {}, () => {});
+          }
+        }
+      };
+      if (!isRoot) {
+        itemsById.rename = {
+          type: 'action',
+          label: t('sidebar.rename'),
+          onSelect: () => promptRenameTarget(targetPath, target.name, isFolder, !!isAlbum)
+        };
+        itemsById.delete = {
+          type: 'action',
+          label: t('pictures.menuDelete'),
+          danger: true,
+          onSelect: () => deleteTarget(targetPath, isFolder)
+        };
       }
     }
 
-    ui.notepadTreeMenu.hidden = false;
-    const rect = ui.notepadTreeMenu.getBoundingClientRect();
-    const left = Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8));
-    const top = Math.max(8, Math.min(event.clientY, window.innerHeight - rect.height - 8));
-    ui.notepadTreeMenu.style.left = left + 'px';
-    ui.notepadTreeMenu.style.top = top + 'px';
+    showContextMenu(event.clientX, event.clientY, applyContextMenuLayout('notepadTree', itemsById));
   };
 
   ui.notepadRootRow?.addEventListener('contextmenu', (event) => {

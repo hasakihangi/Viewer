@@ -516,6 +516,51 @@
       </footer>
     </div>
   </div>
+  <div id="contextMenusModal" class="modal-backdrop" hidden>
+    <div class="modal-card ctx-modal-card" role="dialog" aria-modal="true" aria-labelledby="contextMenusModalTitle">
+      <header class="kb-modal-header">
+        <h2 id="contextMenusModalTitle" class="modal-title" data-i18n="ctxMenu.title">右键菜单设置</h2>
+        <button type="button" id="contextMenusCloseBtn" class="kb-close-btn" aria-label="关闭" data-i18n-aria="pictures.closeLightbox">×</button>
+      </header>
+      <div class="ctx-modal-body">
+        <nav id="contextMenusNav" class="ctx-nav" aria-label="右键菜单列表"></nav>
+        <div class="ctx-detail">
+          <div class="ctx-detail-head">
+            <span id="contextMenusDetailTitle" class="ctx-detail-title"></span>
+            <div class="ctx-detail-actions">
+              <button type="button" id="contextMenusAddSepBtn" class="quiet-btn" data-i18n="ctxMenu.addSeparator">+ 分组横线</button>
+              <button type="button" id="contextMenusResetBtn" class="quiet-btn" data-i18n="ctxMenu.reset">恢复默认</button>
+            </div>
+          </div>
+          <div id="contextMenusList" class="ctx-list"></div>
+        </div>
+      </div>
+      <footer class="kb-footer">
+        <span data-i18n="ctxMenu.footerHint">拖拽或使用上下箭头调整顺序，可添加横线分组，更改立即生效</span>
+      </footer>
+    </div>
+  </div>
+  <div id="themeModal" class="modal-backdrop" hidden>
+    <div class="modal-card theme-modal-card" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+      <header class="kb-modal-header">
+        <h2 id="themeModalTitle" class="modal-title" data-i18n="theme.panelTitle">颜色主题与配置</h2>
+        <button type="button" id="themeModalCloseBtn" class="kb-close-btn" aria-label="关闭" data-i18n-aria="pictures.closeLightbox">×</button>
+      </header>
+      <div class="ctx-modal-body">
+        <nav id="themePanelNav" class="ctx-nav theme-nav" aria-label="主题列表"></nav>
+        <div class="ctx-detail theme-detail">
+          <div class="ctx-detail-head theme-detail-head">
+            <span id="themePanelDetailTitle" class="ctx-detail-title"></span>
+            <input id="themePanelSearch" class="kb-search-input theme-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索配置项、颜色或变量名…" data-i18n-placeholder="theme.searchPlaceholder">
+          </div>
+          <div id="themePanelBody" class="theme-panel-body"></div>
+        </div>
+      </div>
+      <footer class="kb-footer">
+        <span data-i18n="theme.footerHint">只读检查视图：内置主题位于 config\themes\，可在 %APPDATA%\Viewer\themes\ 新增或覆写 JSON</span>
+      </footer>
+    </div>
+  </div>
   <div id="dictModal" class="modal-backdrop" hidden>
     <div class="modal-card dict-modal-card" role="dialog" aria-modal="true" aria-labelledby="dictModalTitle">
       <header class="kb-modal-header">

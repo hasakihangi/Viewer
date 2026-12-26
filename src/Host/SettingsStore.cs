@@ -430,6 +430,9 @@ internal static class SettingsStore
         if (incoming["imageListStates"] is JsonObject imageListStates)
             root["imageListStates"] = CleanImageListStates(imageListStates);
 
+        if (incoming["contextMenuLayouts"] is JsonObject contextMenuLayouts)
+            root["contextMenuLayouts"] = CleanContextMenuLayouts(contextMenuLayouts);
+
         if (TryBool(incoming, "debugMode", out var debugMode))
             root["debugMode"] = debugMode;
     }
@@ -706,6 +709,42 @@ internal static class SettingsStore
             if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value is not JsonArray arr)
                 continue;
             var cleaned = CleanStringList(arr, 200);
+            if (cleaned.Count > 0)
+                result[kv.Key.Trim()] = cleaned;
+        }
+        return result;
+    }
+
+    private static JsonObject CleanContextMenuLayouts(JsonObject map)
+    {
+        var result = new JsonObject();
+        foreach (var kv in map)
+        {
+            if (result.Count >= 64)
+                break;
+            if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value is not JsonArray arr)
+                continue;
+            var cleaned = new JsonArray();
+            var seenItems = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in arr)
+            {
+                string? val;
+                try { val = node?.GetValue<string>(); }
+                catch { val = null; }
+                if (string.IsNullOrWhiteSpace(val))
+                    continue;
+                var trimmed = val.Trim();
+                if (trimmed == "---")
+                {
+                    cleaned.Add("---");
+                }
+                else if (seenItems.Add(trimmed))
+                {
+                    cleaned.Add(trimmed);
+                }
+                if (cleaned.Count >= 64)
+                    break;
+            }
             if (cleaned.Count > 0)
                 result[kv.Key.Trim()] = cleaned;
         }
