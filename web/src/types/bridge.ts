@@ -191,6 +191,24 @@ export interface AppIconInfo {
   rotation?: number;
 }
 
+export interface MediaCacheStatsResponse {
+  ok?: boolean;
+  thumbsCount?: number;
+  thumbsBytes?: number;
+  coversCount?: number;
+  coversBytes?: number;
+  totalCount?: number;
+  totalBytes?: number;
+}
+
+export interface ClearMediaCacheResponse {
+  ok?: boolean;
+  deletedCount?: number;
+  freedBytes?: number;
+  remainingCount?: number;
+  remainingBytes?: number;
+}
+
 export interface OkResponse {
   ok?: boolean;
   reason?: string;
@@ -268,6 +286,8 @@ export interface HostBridgeRaw {
   listThemes(): Promise<string>;
   setTheme(id: string): Promise<string>;
   getKeybindings(): Promise<string>;
+  getMediaCacheStats(): Promise<string>;
+  clearMediaCache(): Promise<string>;
 
   // Notepad
   notepadListTree(rootDir: string, folderPath: string): Promise<string>;

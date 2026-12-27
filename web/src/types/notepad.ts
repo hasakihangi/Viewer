@@ -168,6 +168,7 @@ export interface NotepadControllerState {
   notePath: string;
   loaded: boolean;
   dirty: boolean;
+  isComposing: boolean;
 }
 
 export interface NotepadCaretBookmark {

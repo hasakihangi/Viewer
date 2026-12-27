@@ -8,7 +8,6 @@
         Height="440"
         MinWidth="380"
         MinHeight="280"
-        WindowStyle="None"
         ShowInTaskbar="False"
         Topmost="True"
         ResizeMode="CanResize"

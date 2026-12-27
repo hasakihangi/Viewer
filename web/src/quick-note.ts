@@ -100,6 +100,10 @@ function rememberCurrentCaret(): void {
   });
 }
 
+function isEditorFocused(): boolean {
+  return document.activeElement === editor || editor.contains(document.activeElement);
+}
+
 function restoreOrFocusEditor(): void {
   if (!notePath || isRenaming) return;
   const saved = lastCaretByNote.get(norm(notePath));
@@ -327,7 +331,9 @@ async function syncAndLoadTargetNote(forceReload = false): Promise<void> {
     setEmptyState(false);
     syncTitleUi();
     touchMru(preferred.path);
-    if (!isRenaming) restoreOrFocusEditor();
+    if (!isRenaming && switcherMode === 'closed' && !isEditorFocused()) {
+      restoreOrFocusEditor();
+    }
     return;
   }
 
@@ -803,6 +809,10 @@ window.chrome?.webview?.addEventListener('message', async (event) => {
   if (!data) return;
 
   if (data.type === 'quickNoteShown') {
+    const st = controller.getState();
+    if (st.loaded && notePath && !isRenaming && switcherMode === 'closed' && !isEditorFocused()) {
+      restoreOrFocusEditor();
+    }
     await syncAndLoadTargetNote(false);
     return;
   }
@@ -837,8 +847,13 @@ window.chrome?.webview?.addEventListener('message', async (event) => {
   if (data.type === 'notepadExternalChange') {
     if (data.sourceWindowId === windowId) return;
     const st = controller.getState();
-    if (data.notePath && samePath(st.notePath, data.notePath) && !st.dirty) {
+    if (data.notePath && samePath(st.notePath, data.notePath) && !st.dirty && !st.isComposing) {
+      const hadFocus = document.hasFocus() && isEditorFocused();
+      rememberCurrentCaret();
       await controller.loadNote(rootDir, notePath);
+      if (hadFocus && !isRenaming && switcherMode === 'closed') {
+        restoreOrFocusEditor();
+      }
     }
   }
 });

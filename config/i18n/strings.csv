@@ -319,6 +319,13 @@ repeat.secUnit,{n}s,{n}s,{n}秒
 repeat.pausing,停顿中,Pausing,一時停止中
 settings.debugMode,调试模式,Debug Mode,デバッグモード
 settings.debugModeHint,显示时间轴等调试信息,Show debug overlays such as timestamps,タイムスタンプなどのデバッグ情報を表示
+settings.cache,缓存,Cache,キャッシュ
+settings.cacheEmpty,暂无缩略图与封面缓存,No thumbnail or cover cache,サムネイル・カバーキャッシュはありません
+settings.cacheUsage,缩略图与封面缓存：{size}（{count} 个文件）,Thumbnail & cover cache: {size} ({count} files),サムネイル・カバーキャッシュ: {size}（{count} 件）
+settings.clearCache,清除缓存,Clear Cache,キャッシュをクリア
+settings.clearingCache,正在清除…,Clearing…,クリア中…
+settings.cacheCleared,"已清除 {count} 个文件，释放 {size}","Cleared {count} files, freed {size}",{count} 件を削除し、{size} を解放しました
+settings.cacheClearFailed,清除缓存失败,Failed to clear cache,キャッシュのクリアに失敗しました
 media.lastPlayed,上次播放,Last played,前回の再生
 media.continuePlaying,继续播放,Continue,続きから再生
 palette.cmdKeybindings,查看快捷键,Keyboard Shortcuts,キーボードショートカット
@@ -443,6 +450,8 @@ theme.schemeDark,深色 (dark),Dark (dark),ダーク (dark)
 theme.schemeLight,浅色 (light),Light (light),ライト (light)
 theme.typoFontFamily,正文字体,Font Family,本文フォント
 theme.typoCodeFont,等宽代码字体,Code Font,等幅コードフォント
+theme.typoTextColor,文字颜色,Text Color,文字色
+theme.typoMutedColor,次要文字颜色,Muted Text Color,補助文字色
 theme.typoFontSize,正文字号,Font Size,本文サイズ
 theme.typoLineHeight,行高,Line Height,行の高さ
 theme.typoLetterSpacing,字间距,Letter Spacing,文字間隔

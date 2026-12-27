@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -16,7 +17,13 @@ public partial class QuickNoteWindow : Window
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out NativePoint lpPoint);
+    private static extern IntPtr GetFocus();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -30,13 +37,7 @@ public partial class QuickNoteWindow : Window
     private const int WM_NCLBUTTONDOWN = 0x00A1;
     private const int HTCAPTION = 2;
     private const int VK_LBUTTON = 0x01;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint
-    {
-        public int X;
-        public int Y;
-    }
+    private const int DwmwaUseImmersiveDarkMode = 20;
 
     private const string QuickWindowId = "quick-note";
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -50,6 +51,7 @@ public partial class QuickNoteWindow : Window
     private bool _webReady;
     private bool _pendingShowNotify;
     private bool _boundsRestored;
+    private bool _focusPending;
     private readonly DispatcherTimer _saveBoundsTimer;
 
     private QuickNoteWindow()
@@ -66,8 +68,10 @@ public partial class QuickNoteWindow : Window
                 SettingsStore.SaveQuickNoteWindow(this);
         };
 
+        SourceInitialized += (_, _) => ApplyDwmDarkMode(new WindowInteropHelper(this).Handle, ThemeStore.GetCurrent());
         LocationChanged += (_, _) => ScheduleSaveBounds();
         SizeChanged += (_, _) => ScheduleSaveBounds();
+        Activated += (_, _) => RequestBrowserFocus();
         Closing += (_, e) =>
         {
             if (!_isShuttingDown)
@@ -101,11 +105,7 @@ public partial class QuickNoteWindow : Window
             return;
         }
 
-        if (_instance == null)
-        {
-            _instance = new QuickNoteWindow();
-        }
-
+        _instance ??= new QuickNoteWindow();
         _instance.ShowPanel();
     }
 
@@ -126,51 +126,71 @@ public partial class QuickNoteWindow : Window
 
     private void RestoreOrPositionBounds()
     {
-        if (!_boundsRestored)
+        if (_boundsRestored)
+            return;
+
+        var saved = SettingsStore.ReadQuickNoteWindow();
+        if (saved != null)
         {
-            var saved = SettingsStore.ReadQuickNoteWindow();
-            if (saved != null)
+            SettingsStore.ApplyWindowBounds(
+                this,
+                saved.Left,
+                saved.Top,
+                saved.Width,
+                saved.Height,
+                maximized: false,
+                fallbackWidth: 560,
+                fallbackHeight: 440);
+            if (WindowStartupLocation == WindowStartupLocation.Manual)
             {
-                SettingsStore.ApplyWindowBounds(
-                    this,
-                    saved.Left,
-                    saved.Top,
-                    saved.Width,
-                    saved.Height,
-                    maximized: false,
-                    fallbackWidth: 560,
-                    fallbackHeight: 440);
                 _boundsRestored = true;
                 return;
             }
-
-            Width = 560;
-            Height = 440;
-            PositionNearWorkAreaCenter();
-            _boundsRestored = true;
         }
+
+        var work = SystemParameters.WorkArea;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Width = 560;
+        Height = 440;
+        Left = work.Left + Math.Max(0, (work.Width - Width) / 2);
+        Top = work.Top + Math.Max(0, (work.Height - Height) * 2 / 3);
+        _boundsRestored = true;
     }
 
-    private void PositionNearWorkAreaCenter()
+    private bool IsFocusInsideBrowser()
     {
-        var work = SystemParameters.WorkArea;
-        if (GetCursorPos(out var pt))
-        {
-            var dpi = VisualTreeHelper.GetDpi(this);
-            var scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
-            var scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
-            var cx = pt.X / scaleX;
-            var cy = pt.Y / scaleY;
-            var left = Math.Clamp(cx - Width / 2, SystemParameters.VirtualScreenLeft + 16,
-                SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - Width - 16);
-            var top = Math.Clamp(cy - Height / 3, SystemParameters.VirtualScreenTop + 16,
-                SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - Height - 16);
-            Left = left;
-            Top = top;
+        var hostHwnd = Browser.Handle;
+        if (hostHwnd == IntPtr.Zero)
+            return false;
+        var focused = GetFocus();
+        return focused == hostHwnd || (focused != IntPtr.Zero && IsChild(hostHwnd, focused));
+    }
+
+    private void RequestBrowserFocus()
+    {
+        if (_focusPending)
             return;
+        _focusPending = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            _focusPending = false;
+            if (_isShuttingDown || !IsVisible || !_webReady || !IsActive)
+                return;
+            if (!IsFocusInsideBrowser())
+                Browser.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private static void ApplyDwmDarkMode(IntPtr hwnd, ThemeDefinition theme)
+    {
+        if (hwnd == IntPtr.Zero)
+            return;
+        try
+        {
+            var dark = string.Equals(theme.ColorScheme, "dark", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
         }
-        Left = work.Left + Math.Max(0, (work.Width - Width) / 2);
-        Top = work.Top + Math.Max(0, (work.Height - Height) / 3);
+        catch { }
     }
 
     private void ShowPanel()
@@ -178,8 +198,10 @@ public partial class QuickNoteWindow : Window
         RestoreOrPositionBounds();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
+
         Topmost = true;
-        Show();
+        if (!IsVisible)
+            Show();
         Activate();
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)
@@ -188,7 +210,7 @@ public partial class QuickNoteWindow : Window
         if (_webReady)
         {
             Browser.Visibility = Visibility.Visible;
-            Browser.Focus();
+            RequestBrowserFocus();
             PostMessage(new { type = "quickNoteShown" });
         }
         else
@@ -204,6 +226,7 @@ public partial class QuickNoteWindow : Window
         if (_boundsRestored)
             SettingsStore.SaveQuickNoteWindow(this);
         PostMessage(new { type = "quickNoteWillHide" });
+        FocusManager.SetFocusedElement(this, null);
         Hide();
     }
 
@@ -266,8 +289,8 @@ public partial class QuickNoteWindow : Window
                 if (_pendingShowNotify && IsVisible)
                 {
                     _pendingShowNotify = false;
+                    RequestBrowserFocus();
                     PostMessage(new { type = "quickNoteShown" });
-                    Browser.Focus();
                 }
             };
 
@@ -354,7 +377,9 @@ public partial class QuickNoteWindow : Window
         var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
 
         OuterBorder.BorderBrush = border;
+        OuterBorder.Background = pageBg;
         Background = pageBg;
+        ApplyDwmDarkMode(new WindowInteropHelper(this).Handle, theme);
         if (Browser != null)
         {
             var c = pageBg.Color;

@@ -20,6 +20,12 @@ namespace Viewer.Host;
 internal static class ThumbCache
 {
     public const int Edge = 480;
+    private const int MaxAgeDays = 7;
+    private const long MaxCacheBytes = 100L * 1024 * 1024;
+    private const long TargetCacheBytes = 80L * 1024 * 1024;
+    private const int CleanupWriteThreshold = 500;
+    private static readonly TimeSpan StaleTempAge = TimeSpan.FromHours(1);
+    private static readonly TimeSpan TouchInterval = TimeSpan.FromHours(24);
 
     private const uint SiigbfBiggerSizeOk = 0x01;
     private const uint SiigbfThumbnailOnly = 0x08;
@@ -31,6 +37,8 @@ internal static class ThumbCache
     private static readonly BlockingCollection<Job> Queue = new();
     private static readonly ConcurrentDictionary<string, Job> Pending = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, byte> NoThumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private static int _cleanupRunning;
+    private static int _writesSinceCleanup;
 
     [ComImport]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -73,19 +81,163 @@ internal static class ThumbCache
     {
         if (!Directory.Exists(DirectoryPath))
             return;
-        var cutoff = DateTime.UtcNow.AddDays(-30);
-        foreach (var file in Directory.EnumerateFiles(DirectoryPath, "*.jpg"))
+        if (Interlocked.CompareExchange(ref _cleanupRunning, 1, 0) != 0)
+            return;
+
+        try
         {
-            try
+            var now = DateTime.UtcNow;
+            var tempCutoff = now - StaleTempAge;
+            foreach (var tempFile in Directory.EnumerateFiles(DirectoryPath, "*.tmp"))
             {
-                if (File.GetLastWriteTimeUtc(file) < cutoff)
-                    File.Delete(file);
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(tempFile) < tempCutoff)
+                        File.Delete(tempFile);
+                }
+                catch
+                {
+                    // Ignore files currently being written.
+                }
             }
-            catch
+
+            var ageCutoff = now.AddDays(-MaxAgeDays);
+            var survivors = new List<(string Path, long Length, DateTime LastWriteUtc)>();
+            long totalBytes = 0;
+
+            foreach (var file in Directory.EnumerateFiles(DirectoryPath, "*.jpg"))
             {
-                // A thumb still being written can stay until the next launch.
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (!info.Exists)
+                        continue;
+
+                    if (info.LastWriteTimeUtc < ageCutoff)
+                    {
+                        File.Delete(file);
+                        continue;
+                    }
+
+                    survivors.Add((file, info.Length, info.LastWriteTimeUtc));
+                    totalBytes += info.Length;
+                }
+                catch
+                {
+                    // A thumb still being written can stay until the next cleanup.
+                }
+            }
+
+            if (totalBytes > MaxCacheBytes && survivors.Count > 0)
+            {
+                survivors.Sort((a, b) => a.LastWriteUtc.CompareTo(b.LastWriteUtc));
+                foreach (var entry in survivors)
+                {
+                    if (totalBytes <= TargetCacheBytes)
+                        break;
+                    try
+                    {
+                        File.Delete(entry.Path);
+                        totalBytes -= entry.Length;
+                    }
+                    catch
+                    {
+                        // Skip busy files.
+                    }
+                }
             }
         }
+        catch
+        {
+            // Ignore top-level enumeration errors.
+        }
+        finally
+        {
+            Volatile.Write(ref _cleanupRunning, 0);
+        }
+    }
+
+    public static (int Count, long Bytes) GetStats()
+    {
+        if (!Directory.Exists(DirectoryPath))
+            return (0, 0);
+
+        int count = 0;
+        long bytes = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(DirectoryPath))
+            {
+                if (!file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (info.Exists)
+                    {
+                        count++;
+                        bytes += info.Length;
+                    }
+                }
+                catch
+                {
+                    // Skip unreadable entry.
+                }
+            }
+        }
+        catch
+        {
+            // Ignore directory read errors.
+        }
+
+        return (count, bytes);
+    }
+
+    public static (int DeletedCount, long FreedBytes, int RemainingCount, long RemainingBytes) ClearAll()
+    {
+        NoThumbCache.Clear();
+        Interlocked.Exchange(ref _writesSinceCleanup, 0);
+
+        if (!Directory.Exists(DirectoryPath))
+            return (0, 0, 0, 0);
+
+        int deletedCount = 0;
+        long freedBytes = 0;
+        int remainingCount = 0;
+        long remainingBytes = 0;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(DirectoryPath))
+            {
+                if (!file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                long length = 0;
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (!info.Exists)
+                        continue;
+                    length = info.Length;
+                    File.Delete(file);
+                    deletedCount++;
+                    freedBytes += length;
+                }
+                catch
+                {
+                    remainingCount++;
+                    remainingBytes += length;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore directory enumeration errors.
+        }
+
+        return (deletedCount, freedBytes, remainingCount, remainingBytes);
     }
 
     public static byte[]? Get(string path, int edge)
@@ -110,7 +262,10 @@ internal static class ThumbCache
     {
         var cacheFile = CacheFile(path, edge);
         if (File.Exists(cacheFile))
+        {
+            TouchIfStale(cacheFile);
             return File.ReadAllBytes(cacheFile);
+        }
         if (NoThumbCache.ContainsKey(cacheFile))
             return null;
 
@@ -451,12 +606,32 @@ internal static class ThumbCache
         return Path.Combine(DirectoryPath, hash + ".jpg");
     }
 
+    private static void TouchIfStale(string cacheFile)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            if (now - File.GetLastWriteTimeUtc(cacheFile) > TouchInterval)
+                File.SetLastWriteTimeUtc(cacheFile, now);
+        }
+        catch
+        {
+            // Best-effort LRU timestamp update.
+        }
+    }
+
     private static void WriteAtomic(string target, byte[] bytes)
     {
         Directory.CreateDirectory(DirectoryPath);
         var temp = target + "." + Guid.NewGuid().ToString("n") + ".tmp";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, target, overwrite: true);
+
+        if (Interlocked.Increment(ref _writesSinceCleanup) >= CleanupWriteThreshold)
+        {
+            Interlocked.Exchange(ref _writesSinceCleanup, 0);
+            _ = Task.Run(Cleanup);
+        }
     }
 
     private sealed class Job

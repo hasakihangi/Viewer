@@ -29,17 +29,16 @@ internal static class DictionaryService
         StartDirectoryWatcher();
 
         var rawFiles = EnumerateDefaultRawFiles();
-        if (rawFiles.Count == 0)
-            return;
-
         var bootstrapped = SettingsStore.ReadBootstrappedDefaultDicts()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool bootstrappedUpdated = false;
         var missing = new List<string>();
+        var currentDefaultIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var raw in rawFiles)
         {
             string id = DictStore.ResolveTargetId(raw);
+            currentDefaultIds.Add(id);
             if (bootstrapped.Contains(id))
                 continue;
 
@@ -50,6 +49,9 @@ internal static class DictionaryService
             if (!File.Exists(targetDb))
                 missing.Add(raw);
         }
+
+        if (bootstrapped.RemoveWhere(id => !currentDefaultIds.Contains(id)) > 0)
+            bootstrappedUpdated = true;
 
         if (bootstrappedUpdated)
             SettingsStore.SaveBootstrappedDefaultDicts(bootstrapped);

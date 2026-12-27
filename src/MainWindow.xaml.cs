@@ -360,7 +360,11 @@ public partial class MainWindow : Window
             NotepadStore.TreeChanged += OnNotepadTreeChanged;
             DictionaryService.StartBootstrap();
             TagReader.CleanupOldCovers();
-            _ = Task.Run(ThumbCache.Cleanup);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(8));
+                ThumbCache.Cleanup();
+            });
 
             core.Navigate("https://app.local/index.html");
             Browser.Focus();

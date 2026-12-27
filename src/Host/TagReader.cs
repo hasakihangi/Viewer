@@ -335,6 +335,82 @@ internal static class TagReader
         }
     }
 
+    public static (int Count, long Bytes) GetCoverCacheStats()
+    {
+        var directory = CoverDirectory();
+        if (!Directory.Exists(directory))
+            return (0, 0);
+
+        int count = 0;
+        long bytes = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory))
+            {
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (info.Exists)
+                    {
+                        count++;
+                        bytes += info.Length;
+                    }
+                }
+                catch
+                {
+                    // Skip unreadable entry.
+                }
+            }
+        }
+        catch
+        {
+            // Ignore directory read errors.
+        }
+
+        return (count, bytes);
+    }
+
+    public static (int DeletedCount, long FreedBytes, int RemainingCount, long RemainingBytes) ClearCoverCache()
+    {
+        var directory = CoverDirectory();
+        if (!Directory.Exists(directory))
+            return (0, 0, 0, 0);
+
+        int deletedCount = 0;
+        long freedBytes = 0;
+        int remainingCount = 0;
+        long remainingBytes = 0;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory))
+            {
+                long length = 0;
+                try
+                {
+                    var info = new FileInfo(file);
+                    if (!info.Exists)
+                        continue;
+                    length = info.Length;
+                    File.Delete(file);
+                    deletedCount++;
+                    freedBytes += length;
+                }
+                catch
+                {
+                    remainingCount++;
+                    remainingBytes += length;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore directory enumeration errors.
+        }
+
+        return (deletedCount, freedBytes, remainingCount, remainingBytes);
+    }
+
     private static string TryExtractEmbeddedCover(string audioPath)
     {
         try

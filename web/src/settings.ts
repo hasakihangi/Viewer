@@ -42,6 +42,9 @@ const iconStatus = document.getElementById('settingsIconStatus');
 const pickIconBtn = document.getElementById('settingsPickIconBtn') as HTMLButtonElement | null;
 const adjustIconBtn = document.getElementById('settingsAdjustIconBtn') as HTMLButtonElement | null;
 const resetIconBtn = document.getElementById('settingsResetIconBtn') as HTMLButtonElement | null;
+const cacheStatusEl = document.getElementById('settingsCacheStatus');
+const cacheHintEl = document.getElementById('settingsCacheHint');
+const clearCacheBtn = document.getElementById('settingsClearCacheBtn') as HTMLButtonElement | null;
 const errorEl = document.getElementById('settingsError');
 const cancelBtn = document.getElementById('settingsCancelBtn') as HTMLButtonElement | null;
 const okBtn = document.getElementById('settingsOkBtn') as HTMLButtonElement | null;
@@ -57,6 +60,10 @@ const cropSaveBtn = document.getElementById('iconCropSaveBtn') as HTMLButtonElem
 let pendingLang = 'zh-CN';
 let pendingDebugMode = false;
 let currentIconInfo: AppIconInfo = { custom: false, path: '', stamp: 0, originalPath: '', x: 0, y: 0, size: 0, rotation: 0 };
+let currentCacheCount = 0;
+let currentCacheBytes = 0;
+let clearingCache = false;
+let lastClearedResult: { count: number; bytes: number } | null = null;
 
 let cropSourcePath = '';
 let cropImage: HTMLImageElement | null = null;
@@ -108,9 +115,64 @@ function renderIconPreview(): void {
   }
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let val = bytes / 1024;
+  let unitIdx = 0;
+  while (val >= 1024 && unitIdx < units.length - 1) {
+    val /= 1024;
+    unitIdx++;
+  }
+  return `${val >= 100 ? val.toFixed(0) : val.toFixed(1)} ${units[unitIdx]}`;
+}
+
+function renderCacheStatus(): void {
+  if (cacheStatusEl) {
+    if (currentCacheCount > 0) {
+      cacheStatusEl.textContent = t('settings.cacheUsage', {
+        size: formatBytes(currentCacheBytes),
+        count: currentCacheCount
+      });
+    } else {
+      cacheStatusEl.textContent = t('settings.cacheEmpty');
+    }
+  }
+  if (cacheHintEl) {
+    if (lastClearedResult) {
+      cacheHintEl.textContent = t('settings.cacheCleared', {
+        count: lastClearedResult.count,
+        size: formatBytes(lastClearedResult.bytes)
+      });
+      cacheHintEl.hidden = false;
+    } else {
+      cacheHintEl.textContent = '';
+      cacheHintEl.hidden = true;
+    }
+  }
+  if (clearCacheBtn) {
+    clearCacheBtn.disabled = clearingCache || currentCacheCount <= 0;
+    clearCacheBtn.textContent = clearingCache ? t('settings.clearingCache') : t('settings.clearCache');
+  }
+}
+
+async function fetchCacheStats(): Promise<void> {
+  try {
+    const res = await bridgeClient.getMediaCacheStats();
+    currentCacheCount = typeof res.totalCount === 'number' ? res.totalCount : 0;
+    currentCacheBytes = typeof res.totalBytes === 'number' ? res.totalBytes : 0;
+  } catch {
+    currentCacheCount = 0;
+    currentCacheBytes = 0;
+  }
+  renderCacheStatus();
+}
+
 export function refreshSettingsI18n(): void {
   if (!isSettingsOpen()) return;
   renderIconPreview();
+  renderCacheStatus();
 }
 
 async function fetchIconInfo(): Promise<void> {
@@ -138,12 +200,14 @@ export async function openSettings(): Promise<void> {
     debugModeCheckbox.checked = pendingDebugMode;
   }
 
-  await fetchIconInfo();
+  lastClearedResult = null;
+  await Promise.all([fetchIconInfo(), fetchCacheStats()]);
   pushModal({
     id: 'settings',
     element: modal,
     onClose: () => {
       showError('');
+      lastClearedResult = null;
     }
   });
 }
@@ -343,6 +407,32 @@ export function bindSettingsEvents(): void {
       }
     } catch {
       showError(t('settings.iconFailed'));
+    }
+  });
+
+  clearCacheBtn?.addEventListener('click', async () => {
+    if (clearingCache) return;
+    showError('');
+    clearingCache = true;
+    lastClearedResult = null;
+    renderCacheStatus();
+    try {
+      const res = await bridgeClient.clearMediaCache();
+      if (res.ok) {
+        currentCacheCount = typeof res.remainingCount === 'number' ? res.remainingCount : 0;
+        currentCacheBytes = typeof res.remainingBytes === 'number' ? res.remainingBytes : 0;
+        lastClearedResult = {
+          count: typeof res.deletedCount === 'number' ? res.deletedCount : 0,
+          bytes: typeof res.freedBytes === 'number' ? res.freedBytes : 0
+        };
+      } else {
+        showError(t('settings.cacheClearFailed'));
+      }
+    } catch {
+      showError(t('settings.cacheClearFailed'));
+    } finally {
+      clearingCache = false;
+      renderCacheStatus();
     }
   });
 

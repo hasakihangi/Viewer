@@ -645,6 +645,7 @@ async function init(): Promise<void> {
   bindPaletteEvents();
   bindKeybindingsPanelEvents();
   bindContextMenusPanelEvents();
+  bindThemePanelEvents();
 
   let settings: Record<string, unknown> | null = null;
   try {

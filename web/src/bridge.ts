@@ -1,9 +1,11 @@
 import type {
   AnalyzeLinesResponse,
   AppIconInfo,
+  ClearMediaCacheResponse,
   DictionaryListState,
   DirectoryListResponse,
   HostBridgeRaw,
+  MediaCacheStatsResponse,
   MediaScanResponse,
   NeighborImageResponse,
   NotepadAnnotationsResponse,
@@ -87,6 +89,10 @@ export const bridgeClient = {
     parseBridgeJson<OkResponse>(await rawBridge.setTheme(id), {}),
   getKeybindings: async (): Promise<Record<string, string>> =>
     parseBridgeJson<Record<string, string>>(await rawBridge.getKeybindings(), {}),
+  getMediaCacheStats: async (): Promise<MediaCacheStatsResponse> =>
+    parseBridgeJson<MediaCacheStatsResponse>(await rawBridge.getMediaCacheStats(), {}),
+  clearMediaCache: async (): Promise<ClearMediaCacheResponse> =>
+    parseBridgeJson<ClearMediaCacheResponse>(await rawBridge.clearMediaCache(), {}),
   getAppIconInfo: async (): Promise<AppIconInfo> =>
     parseBridgeJson<AppIconInfo>(await rawBridge.getAppIconInfo(), {}),
   setAppIcon: async (path: string, x: number, y: number, size: number, rotation: number): Promise<AppIconInfo> =>

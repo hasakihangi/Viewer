@@ -20,6 +20,8 @@ const bodyEl = document.getElementById('themePanelBody');
 const TYPOGRAPHY_VAR_KEYS = new Set([
   '--font-family',
   '--code-font-family',
+  '--text',
+  '--muted',
   '--editor-font-size',
   '--editor-line-height',
   '--editor-letter-spacing',
@@ -109,6 +111,8 @@ function renderDetail(): void {
   // 2. Typography & Format
   const fontFamily = readComputedVar(rootStyle, '--font-family', rootStyle.fontFamily || 'system-ui');
   const codeFont = readComputedVar(rootStyle, '--code-font-family', 'ui-monospace, monospace');
+  const textColor = theme.colors?.['--text'] || readComputedVar(rootStyle, '--text', '');
+  const mutedColor = theme.colors?.['--muted'] || readComputedVar(rootStyle, '--muted', '');
   const fontSize = readComputedVar(rootStyle, '--editor-font-size', '15px');
   const lineHeight = readComputedVar(rootStyle, '--editor-line-height', '1.7');
   const letterSpacing = readComputedVar(rootStyle, '--editor-letter-spacing', '0.01em');
@@ -118,6 +122,8 @@ function renderDetail(): void {
   const typoRows = [
     { label: t('theme.typoFontFamily'), key: '--font-family', value: fontFamily },
     { label: t('theme.typoCodeFont'), key: '--code-font-family', value: codeFont },
+    ...(textColor ? [{ label: t('theme.typoTextColor'), key: '--text', value: textColor }] : []),
+    ...(mutedColor ? [{ label: t('theme.typoMutedColor'), key: '--muted', value: mutedColor }] : []),
     { label: t('theme.typoFontSize'), key: '--editor-font-size', value: fontSize },
     { label: t('theme.typoLineHeight'), key: '--editor-line-height', value: lineHeight },
     { label: t('theme.typoLetterSpacing'), key: '--editor-letter-spacing', value: letterSpacing },
@@ -161,7 +167,7 @@ function renderDetail(): void {
       <div class="theme-kv-list">
         ${typoRows.map((row) => `<div class="theme-kv-row">
           <span class="theme-kv-label">${esc(row.label)} <span class="theme-kv-key">${esc(row.key)}</span></span>
-          <code class="theme-kv-value" title="${esc(row.value)}">${esc(row.value)}</code>
+          <span class="theme-val-wrap">${renderSwatch(row.value)}<code class="theme-kv-value" title="${esc(row.value)}">${esc(row.value)}</code></span>
         </div>`).join('')}
       </div>
     </section>`);

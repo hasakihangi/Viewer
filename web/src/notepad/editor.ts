@@ -1447,19 +1447,95 @@ export function createNotepadController({
       }
     }
     if (sel.rangeCount === 0 || sel.isCollapsed) return false;
+
+    const rawRange = sel.getRangeAt(0);
+    if (!editor.contains(rawRange.startContainer) && !editor.contains(rawRange.endContainer)) {
+      return false;
+    }
+
     return history.commitDiscreteEdit(() => {
-      if (deleteRangeSelection()) return true;
-      const range = sel.getRangeAt(0);
-      if (!editor.contains(range.startContainer) && !editor.contains(range.endContainer)) return false;
-      range.deleteContents();
-      const block = currentBlock();
-      if (block && (block.dataset.type === 'text' || block.dataset.type === 'heading') && extractBlockText(block) === '') {
-        block.innerHTML = '';
-        block.appendChild(document.createElement('br'));
-        placeCaret(block, false);
+      const range = rawRange.cloneRange();
+      if (!editor.contains(range.startContainer)) range.setStart(editor, 0);
+      if (!editor.contains(range.endContainer)) range.setEnd(editor, editor.childNodes.length);
+
+      const blockOf = (node: Node | null): NotepadBlockElement | null => {
+        if (!node || node === editor || !editor.contains(node)) return null;
+        let cur: Node | null = node;
+        while (cur && cur.parentNode !== editor) cur = cur.parentNode;
+        return cur instanceof HTMLElement ? (cur as NotepadBlockElement) : null;
+      };
+
+      const startAtomic = blockOf(range.startContainer);
+      if (startAtomic && isAtomicBlock(startAtomic)) range.setStartBefore(startAtomic);
+      const endAtomic = blockOf(range.endContainer);
+      if (endAtomic && isAtomicBlock(endAtomic)) range.setEndAfter(endAtomic);
+
+      const startBlock = blockOf(range.startContainer);
+      const endBlock = blockOf(range.endContainer);
+      const isEditableBlock = (el: NotepadBlockElement | null): el is NotepadBlockElement =>
+        !!(el && (el.dataset.type === 'text' || el.dataset.type === 'heading'));
+
+      let prevSibling: ChildNode | null = null;
+      if (range.startContainer === editor && range.startOffset > 0) {
+        prevSibling = editor.childNodes[range.startOffset - 1] || null;
       }
-      ensureStructure();
-      updateVisualSelectionHighlights();
+
+      range.deleteContents();
+
+      if (startBlock && startBlock === endBlock && startBlock.parentNode === editor && isEditableBlock(startBlock)) {
+        if (extractBlockText(startBlock) === '') {
+          startBlock.innerHTML = '';
+          startBlock.appendChild(document.createElement('br'));
+          ensureStructure();
+          placeCaret(startBlock, false);
+        } else {
+          ensureStructure();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } else if (
+        startBlock
+        && endBlock
+        && startBlock !== endBlock
+        && startBlock.parentNode === editor
+        && endBlock.parentNode === editor
+        && isEditableBlock(startBlock)
+        && isEditableBlock(endBlock)
+      ) {
+        const prefix = extractBlockText(startBlock);
+        const merged = prefix + extractBlockText(endBlock);
+        startBlock.textContent = merged;
+        if (!merged) startBlock.appendChild(document.createElement('br'));
+        endBlock.remove();
+        ensureStructure();
+        placeCaretAtOffset(startBlock, prefix.length);
+      } else if (startBlock && startBlock.parentNode === editor && isEditableBlock(startBlock)) {
+        const empty = extractBlockText(startBlock) === '';
+        if (empty) {
+          startBlock.innerHTML = '';
+          startBlock.appendChild(document.createElement('br'));
+        }
+        ensureStructure();
+        placeCaret(startBlock, !empty);
+      } else if (endBlock && endBlock.parentNode === editor && isEditableBlock(endBlock)) {
+        if (extractBlockText(endBlock) === '') {
+          endBlock.innerHTML = '';
+          endBlock.appendChild(document.createElement('br'));
+        }
+        ensureStructure();
+        placeCaret(endBlock, false);
+      } else {
+        ensureStructure();
+        let target: Element | null = editor.firstElementChild;
+        if (prevSibling && prevSibling.parentNode === editor) {
+          const prevEl = prevSibling instanceof Element ? prevSibling : null;
+          target = prevEl?.nextElementSibling || prevEl;
+        }
+        if (target) focusBlock(target, false);
+      }
+
+      clearAtomicSelections();
+      clearAllInSelection();
       scheduleSave();
       return true;
     });
@@ -1553,114 +1629,6 @@ export function createNotepadController({
     sel.removeAllRanges();
     sel.addRange(range);
     scheduleSave();
-  }
-
-  function deleteRangeSelection(): boolean {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
-
-    const rawRange = sel.getRangeAt(0);
-    if (!editor.contains(rawRange.startContainer) && !editor.contains(rawRange.endContainer)) {
-      return false;
-    }
-
-    const range = rawRange.cloneRange();
-    if (!editor.contains(range.startContainer)) range.setStart(editor, 0);
-    if (!editor.contains(range.endContainer)) range.setEnd(editor, editor.childNodes.length);
-
-    let needsCustomDelete = range.startContainer === editor || range.endContainer === editor;
-    if (!needsCustomDelete) {
-      for (const child of editor.children) {
-        if (isAtomicBlock(child)) {
-          try {
-            if (range.intersectsNode(child)) {
-              needsCustomDelete = true;
-              break;
-            }
-          } catch {
-            // Ignore detached/invalid range checks.
-          }
-        }
-      }
-    }
-    if (!needsCustomDelete) return false;
-
-    const blockOf = (node: Node | null): NotepadBlockElement | null => {
-      if (!node || node === editor || !editor.contains(node)) return null;
-      let cur: Node | null = node;
-      while (cur && cur.parentNode !== editor) cur = cur.parentNode;
-      return cur instanceof HTMLElement ? (cur as NotepadBlockElement) : null;
-    };
-
-    const startAtomic = blockOf(range.startContainer);
-    if (startAtomic && isAtomicBlock(startAtomic)) range.setStartBefore(startAtomic);
-    const endAtomic = blockOf(range.endContainer);
-    if (endAtomic && isAtomicBlock(endAtomic)) range.setEndAfter(endAtomic);
-
-    const startBlock = blockOf(range.startContainer);
-    const endBlock = blockOf(range.endContainer);
-    const isEditableBlock = (el: NotepadBlockElement | null): el is NotepadBlockElement =>
-      !!(el && (el.dataset.type === 'text' || el.dataset.type === 'heading'));
-
-    let prevSibling: ChildNode | null = null;
-    if (range.startContainer === editor && range.startOffset > 0) {
-      prevSibling = editor.childNodes[range.startOffset - 1] || null;
-    }
-
-    let prefixLen = 0;
-    if (isEditableBlock(startBlock)) {
-      const probe = document.createRange();
-      probe.selectNodeContents(startBlock);
-      probe.setEnd(range.startContainer, range.startOffset);
-      prefixLen = cleanText(probe.toString()).length;
-    }
-
-    range.deleteContents();
-
-    if (
-      startBlock
-      && endBlock
-      && startBlock !== endBlock
-      && startBlock.parentNode === editor
-      && endBlock.parentNode === editor
-      && isEditableBlock(startBlock)
-      && isEditableBlock(endBlock)
-    ) {
-      const merged = extractBlockText(startBlock) + extractBlockText(endBlock);
-      startBlock.textContent = merged;
-      if (!merged) startBlock.appendChild(document.createElement('br'));
-      endBlock.remove();
-      ensureStructure();
-      placeCaretAtOffset(startBlock, prefixLen);
-    } else if (startBlock && startBlock.parentNode === editor && isEditableBlock(startBlock)) {
-      if (extractBlockText(startBlock) === '') {
-        startBlock.innerHTML = '';
-        startBlock.appendChild(document.createElement('br'));
-      }
-      ensureStructure();
-      placeCaretAtOffset(startBlock, prefixLen);
-    } else if (endBlock && endBlock.parentNode === editor && isEditableBlock(endBlock)) {
-      if (extractBlockText(endBlock) === '') {
-        endBlock.innerHTML = '';
-        endBlock.appendChild(document.createElement('br'));
-      }
-      ensureStructure();
-      placeCaret(endBlock, false);
-    } else {
-      ensureStructure();
-      let target: Element | null = editor.firstElementChild;
-      if (prevSibling && prevSibling.parentNode === editor) {
-        const prevEl = prevSibling instanceof Element ? prevSibling : null;
-        target = prevEl?.nextElementSibling || prevEl;
-      }
-      if (target) focusBlock(target, false);
-    }
-
-    clearImageSelection();
-    clearCloseSelection();
-    clearAllInSelection();
-    scheduleSave();
-    return true;
   }
 
   function handleEnterInBlock(block: NotepadBlockElement): void {
@@ -2769,7 +2737,7 @@ export function createNotepadController({
       placeCaretAtOffset(block, snapshot.offset);
       return true;
     },
-    getState: () => ({ rootDir, notePath, loaded, dirty }),
+    getState: () => ({ rootDir, notePath, loaded, dirty, isComposing }),
     clearAll: async () => {
       if (!rootDir || !notePath) return;
       clearSaveTimers();

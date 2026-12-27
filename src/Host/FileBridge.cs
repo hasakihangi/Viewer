@@ -365,6 +365,36 @@ public sealed class FileBridge
 
     public Task<string> getKeybindings() => Task.Run(KeybindingsStore.LoadJson);
 
+    public Task<string> getMediaCacheStats() => Task.Run(() =>
+    {
+        var (thumbsCount, thumbsBytes) = ThumbCache.GetStats();
+        var (coversCount, coversBytes) = TagReader.GetCoverCacheStats();
+        return Json(new
+        {
+            ok = true,
+            thumbsCount,
+            thumbsBytes,
+            coversCount,
+            coversBytes,
+            totalCount = thumbsCount + coversCount,
+            totalBytes = thumbsBytes + coversBytes
+        });
+    });
+
+    public Task<string> clearMediaCache() => Task.Run(() =>
+    {
+        var thumbs = ThumbCache.ClearAll();
+        var covers = TagReader.ClearCoverCache();
+        return Json(new
+        {
+            ok = true,
+            deletedCount = thumbs.DeletedCount + covers.DeletedCount,
+            freedBytes = thumbs.FreedBytes + covers.FreedBytes,
+            remainingCount = thumbs.RemainingCount + covers.RemainingCount,
+            remainingBytes = thumbs.RemainingBytes + covers.RemainingBytes
+        });
+    });
+
     public Task<string> notepadListTree(string rootDir, string folderPath) => Task.Run(() => NotepadStore.ListTreeNode(rootDir, folderPath));
 
     public Task<string> notepadListAllNotes(string rootDir) => Task.Run(() => NotepadStore.ListAllNotes(rootDir));
