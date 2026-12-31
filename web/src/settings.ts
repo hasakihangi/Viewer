@@ -34,6 +34,8 @@ interface CropDragState {
 
 const modal = document.getElementById('settingsModal');
 const langGroup = document.getElementById('settingsLangGroup');
+const autoStartCheckbox = document.getElementById('settingsAutoStart') as HTMLInputElement | null;
+const separateTaskbarCheckbox = document.getElementById('settingsSeparateTaskbar') as HTMLInputElement | null;
 const debugModeCheckbox = document.getElementById('settingsDebugMode') as HTMLInputElement | null;
 const iconPreview = document.getElementById('settingsIconPreview');
 const iconImg = document.getElementById('settingsIconImg') as HTMLImageElement | null;
@@ -58,6 +60,10 @@ const cropRotateBtn = document.getElementById('iconCropRotateBtn') as HTMLButton
 const cropSaveBtn = document.getElementById('iconCropSaveBtn') as HTMLButtonElement | null;
 
 let pendingLang = 'zh-CN';
+let initialAutoStart = false;
+let pendingAutoStart = false;
+let initialSeparateTaskbar = false;
+let pendingSeparateTaskbar = false;
 let pendingDebugMode = false;
 let currentIconInfo: AppIconInfo = { custom: false, path: '', stamp: 0, originalPath: '', x: 0, y: 0, size: 0, rotation: 0 };
 let currentCacheCount = 0;
@@ -184,6 +190,32 @@ async function fetchIconInfo(): Promise<void> {
   renderIconPreview();
 }
 
+async function fetchAutoStart(): Promise<void> {
+  try {
+    const res = await bridgeClient.getAutoStart();
+    initialAutoStart = !!res.enabled;
+  } catch {
+    initialAutoStart = false;
+  }
+  pendingAutoStart = initialAutoStart;
+  if (autoStartCheckbox) {
+    autoStartCheckbox.checked = pendingAutoStart;
+  }
+}
+
+async function fetchSeparateTaskbar(): Promise<void> {
+  try {
+    const res = await bridgeClient.getSeparateNotepadTaskbar();
+    initialSeparateTaskbar = !!res.enabled;
+  } catch {
+    initialSeparateTaskbar = false;
+  }
+  pendingSeparateTaskbar = initialSeparateTaskbar;
+  if (separateTaskbarCheckbox) {
+    separateTaskbarCheckbox.checked = pendingSeparateTaskbar;
+  }
+}
+
 export async function openSettings(): Promise<void> {
   if (!modal) return;
   hooks.hideAllMenus();
@@ -201,7 +233,7 @@ export async function openSettings(): Promise<void> {
   }
 
   lastClearedResult = null;
-  await Promise.all([fetchIconInfo(), fetchCacheStats()]);
+  await Promise.all([fetchAutoStart(), fetchSeparateTaskbar(), fetchIconInfo(), fetchCacheStats()]);
   pushModal({
     id: 'settings',
     element: modal,
@@ -366,6 +398,14 @@ export function bindSettingsEvents(): void {
     }
   });
 
+  autoStartCheckbox?.addEventListener('change', () => {
+    pendingAutoStart = !!autoStartCheckbox.checked;
+  });
+
+  separateTaskbarCheckbox?.addEventListener('change', () => {
+    pendingSeparateTaskbar = !!separateTaskbarCheckbox.checked;
+  });
+
   debugModeCheckbox?.addEventListener('change', () => {
     pendingDebugMode = !!debugModeCheckbox.checked;
   });
@@ -444,6 +484,18 @@ export function bindSettingsEvents(): void {
     try {
       if (pendingLang !== currentLang()) {
         await bridge.setLanguage(pendingLang);
+      }
+      if (pendingAutoStart !== initialAutoStart) {
+        const autoRes = await bridgeClient.setAutoStart(pendingAutoStart);
+        initialAutoStart = !!autoRes.enabled;
+        pendingAutoStart = initialAutoStart;
+        if (autoStartCheckbox) autoStartCheckbox.checked = pendingAutoStart;
+      }
+      if (pendingSeparateTaskbar !== initialSeparateTaskbar) {
+        const tbRes = await bridgeClient.setSeparateNotepadTaskbar(pendingSeparateTaskbar);
+        initialSeparateTaskbar = !!tbRes.enabled;
+        pendingSeparateTaskbar = initialSeparateTaskbar;
+        if (separateTaskbarCheckbox) separateTaskbarCheckbox.checked = pendingSeparateTaskbar;
       }
       if (pendingDebugMode !== !!state.debugMode) {
         state.debugMode = pendingDebugMode;

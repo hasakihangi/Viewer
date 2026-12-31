@@ -3,7 +3,7 @@ import { iconSvg } from './icons.js';
 import { bindContextMenu, bindModalStack, hasOpenModal, hideContextMenu } from './modal.js';
 import {
   bridge, ui, audio, screen, state, hooks, isNotepadWindow, initialWindowNote,
-  currentTrack, pageView, samePath, esc, saveNow, applySettings, markSettingsReady, applyVolume
+  currentTrack, pageView, samePath, esc, saveNow, scheduleSave, applySettings, markSettingsReady, applyVolume
 } from './state.js';
 import {
   loadLyricsUiConfig, updateActiveLyric, dismissWordCard,
@@ -23,13 +23,13 @@ import {
 import {
   resetSongsBrowse, resetVideosBrowse, renderSongs, renderVideos,
   renderTransport, renderStage, placeScreen, exitSubtitleReading, positionCueLine,
-  updateTimeLabel, updateCue, togglePlay, seekBy, playStandaloneMedia, rememberAudio, rememberVideo, restoreLastMedia,
+  updateTimeLabel, updateCue, go, togglePlay, seekBy, playStandaloneMedia, rememberAudio, rememberVideo, restoreLastMedia,
   openPlaylist, openVideoPlaylist,
-  importFolders, importVideoFolders, importImageFolders, importAutoFolders, hideMediaMenu, hideSubMenu, hideNowMenu, bindMediaEvents
+  importFolders, importVideoFolders, importImageFolders, importAutoFolders, hideMediaMenu, hideSubMenu, hideNowMenu, hideVideoMiniPlaylist, bindMediaEvents
 } from './media.js';
 import {
   initNotepadView, saveNotepadNow, onExternalNoteChange, onExternalTreeChange,
-  hideNotepadTreeMenu, bindNotepadEvents, updateMainViewVisibility, refreshNotepadTree,
+  bindNotepadEvents, updateMainViewVisibility, refreshNotepadTree,
   handleNoteTabAction, promptNewNoteInCurrentFolder
 } from './notepad.js';
 import { ensureNoteTab, isAlbumTabPath, makeListTabPath, parseListTabPath, resolveCanonicalTabPath, syncNoteTabs } from './notepad/tabs.js';
@@ -80,6 +80,7 @@ interface HostMessageData extends NoteTabActionData {
   notePath?: string;
   sourceWindowId?: string;
   kind?: string;
+  action?: string;
 }
 
 const mainHooks = hooks as MainAppHooks;
@@ -92,7 +93,7 @@ function hideLegacyMenus(): void {
   hideMediaMenu();
   hideSubMenu();
   hideNowMenu();
-  hideNotepadTreeMenu();
+  hideVideoMiniPlaylist();
 }
 
 function hideAllMenus(): void {
@@ -186,11 +187,12 @@ function toggleStage(): void {
 function dropZoneFrom(event: DragEvent): Element | null {
   const under = document.elementFromPoint(event.clientX, event.clientY);
   const el = under instanceof Element ? under : (event.target instanceof Element ? event.target : null);
-  return el ? el.closest('#navPictures, #navVideos, #navSongs, #viewVideos, #viewSongs, #playlistList') : null;
+  return el ? el.closest('#bottomBar, #navPictures, #navVideos, #navSongs, #viewVideos, #viewSongs, #playlistList') : null;
 }
 
 function dropKind(zone: Element | null): string {
   if (!zone) return '';
+  if (zone.id === 'bottomBar') return 'media-file';
   if (zone.id === 'navPictures') return 'pictures';
   if (zone.id === 'navVideos' || zone.id === 'viewVideos') return 'videos';
   if (zone.id === 'navSongs' || zone.id === 'viewSongs') return 'songs';
@@ -275,7 +277,9 @@ function bindGlobalEvents(): void {
     if (!ui.mediaMenu.hidden && (!(target instanceof Node) || !ui.mediaMenu.contains(target))) hideMediaMenu();
     if (!ui.nowMenu.hidden && (!(target instanceof Node) || !ui.nowMenu.contains(target))) hideNowMenu();
     if (!ui.subMenu.hidden && (!(target instanceof Node) || (!ui.subMenu.contains(target) && target !== ui.subBtn))) hideSubMenu();
-    if (ui.notepadTreeMenu && !ui.notepadTreeMenu.hidden && (!(target instanceof Node) || !ui.notepadTreeMenu.contains(target))) hideNotepadTreeMenu();
+    if (ui.videoMiniPlaylist && !ui.videoMiniPlaylist.hidden && (!(target instanceof Node) || (!ui.videoMiniPlaylist.contains(target) && !ui.bottomLyricsText?.contains(target)))) {
+      hideVideoMiniPlaylist();
+    }
   });
 
   document.addEventListener('keydown', (event) => {
@@ -337,7 +341,7 @@ function bindGlobalEvents(): void {
         event.preventDefault();
         return;
       }
-      if (!ui.imageMenu.hidden || !ui.mediaMenu.hidden || !ui.subMenu.hidden || !ui.nowMenu.hidden) {
+      if (!ui.imageMenu.hidden || !ui.mediaMenu.hidden || !ui.subMenu.hidden || !ui.nowMenu.hidden || (ui.videoMiniPlaylist && !ui.videoMiniPlaylist.hidden)) {
         event.preventDefault();
         hideAllMenus();
         return;
@@ -453,6 +457,12 @@ function bindGlobalEvents(): void {
       void openSettings();
       return;
     }
+    if (data.type === 'taskbarMediaAction') {
+      if (data.action === 'prev') go(-1);
+      else if (data.action === 'next') go(1);
+      else if (data.action === 'togglePlay') togglePlay();
+      return;
+    }
     if (data.type === 'sidebarSideChanged') {
       state.sidebarSide = data.side === 'right' ? 'right' : 'left';
       ui.app.classList.toggle('sidebar-right', state.sidebarSide === 'right');
@@ -517,8 +527,15 @@ function bindGlobalEvents(): void {
       || data.type === 'noteTabReorder'
       || data.type === 'noteTabDetach'
       || data.type === 'noteTabAttach'
+      || data.type === 'noteTabReveal'
     ) {
       await handleNoteTabAction(data);
+      return;
+    }
+    if (data.type === 'mediaFileDropped' && typeof data.path === 'string' && data.path) {
+      window.__viewerPendingKind = '';
+      const mediaKind = data.kind === 'video' ? 'video' : 'audio';
+      playStandaloneMedia(mediaKind, data.path);
       return;
     }
     if (data.type !== 'foldersDropped' || !Array.isArray(data.paths) || data.paths.length === 0) return;
@@ -549,6 +566,55 @@ function tick(): void {
     }
   }
   requestAnimationFrame(tick);
+}
+
+function bindSidebarSplitter(): void {
+  const splitter = ui.sidebarSplitter;
+  if (!splitter) return;
+  let dragging = false;
+  let startX = 0;
+  let startW = 220;
+
+  const applyWidth = (width: number): void => {
+    const maxW = Math.max(160, Math.min(520, Math.round(window.innerWidth * 0.5)));
+    const clamped = Math.round(Math.max(160, Math.min(maxW, width)));
+    state.sidebarWidth = clamped;
+    document.documentElement.style.setProperty('--sidebar-w', `${clamped}px`);
+  };
+
+  splitter.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || state.sidebarHidden) return;
+    event.preventDefault();
+    const sidebar = splitter.previousElementSibling as HTMLElement | null;
+    startW = sidebar ? sidebar.getBoundingClientRect().width : state.sidebarWidth;
+    startX = event.clientX;
+    dragging = true;
+    splitter.classList.add('dragging');
+    document.body.classList.add('is-col-resizing');
+    splitter.setPointerCapture(event.pointerId);
+  });
+
+  splitter.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const dx = event.clientX - startX;
+    const nextW = state.sidebarSide === 'right' ? startW - dx : startW + dx;
+    applyWidth(nextW);
+  });
+
+  const endDrag = (): void => {
+    if (!dragging) return;
+    dragging = false;
+    splitter.classList.remove('dragging');
+    document.body.classList.remove('is-col-resizing');
+    scheduleSave();
+  };
+
+  splitter.addEventListener('pointerup', endDrag);
+  splitter.addEventListener('pointercancel', endDrag);
+  splitter.addEventListener('dblclick', () => {
+    applyWidth(220);
+    scheduleSave();
+  });
 }
 
 async function init(): Promise<void> {
@@ -601,6 +667,7 @@ async function init(): Promise<void> {
   window.__viewerOpenSettings = openSettings;
   bindModalStack();
   bindContextMenu(hideLegacyMenus);
+  bindSidebarSplitter();
 
   if (isNotepadWindow) {
     ui.app?.classList.add('notepad-window-mode');
@@ -625,13 +692,13 @@ async function init(): Promise<void> {
     }
     markSettingsReady();
     renderSidebar();
+    const isInitialAlbum = !!(initialWindowNote && /\.photo-album$/i.test(initialWindowNote));
+    if (!isInitialAlbum) {
+      showView('notepad');
+    }
     await initNotepadView();
-    if (initialWindowNote && /\.photo-album$/i.test(initialWindowNote)) {
+    if (isInitialAlbum && initialWindowNote) {
       await hooks.openAlbumByPath?.(initialWindowNote);
-    } else if (initialWindowNote) {
-      showView('notepad');
-    } else {
-      showView('notepad');
     }
     return;
   }

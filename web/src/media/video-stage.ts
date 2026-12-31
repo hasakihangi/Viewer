@@ -95,7 +95,7 @@ function isPointInSubtitleArea(clientX: number, clientY: number, target: Element
   if (state.subtitleReading) {
     return !!(target && target.closest('#lyricsScroll'));
   }
-  if (state.videoSubtitleBelow && hasActiveSubtitles() && ui.cueLine) {
+  if (hasActiveSubtitles() && ui.cueLine && ui.cueLine.childElementCount > 0) {
     return isPointInBounds(clientX, clientY, ui.cueLine.getBoundingClientRect());
   }
   return false;

@@ -57,10 +57,8 @@ internal sealed class NoteTabBarController
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    private static readonly Geometry TabLeftWingFillGeometry = Geometry.Parse("M 0,7 L 7,7 L 7,0 A 7,7 0 0 1 0,7 Z");
-    private static readonly Geometry TabLeftWingStrokeGeometry = Geometry.Parse("M 6.5,0 A 6.5,6.5 0 0 1 0,6.5");
-    private static readonly Geometry TabRightWingFillGeometry = Geometry.Parse("M 0,0 A 7,7 0 0 0 7,7 L 0,7 Z");
-    private static readonly Geometry TabRightWingStrokeGeometry = Geometry.Parse("M 0.5,0 A 6.5,6.5 0 0 0 7,6.5");
+    private const double ActiveTabHeight = 28;
+    private const double ActiveTabRadius = 7;
     private static readonly Geometry AlbumIconGeometry = Geometry.Parse("M 1.5,2.5 H 11.5 A 1,1 0 0 1 12.5,3.5 V 9.5 A 1,1 0 0 1 11.5,10.5 H 1.5 A 1,1 0 0 1 0.5,9.5 V 3.5 A 1,1 0 0 1 1.5,2.5 Z M 2,9 L 4.8,6.2 L 6.8,8 L 8.5,6.4 L 11,9");
     private static readonly Geometry BrowseListIconGeometry = Geometry.Parse("M 1.2,3.4 A 1.1,1.1 0 0 1 2.3,2.3 H 5.0 L 6.2,3.6 H 11.7 A 1.1,1.1 0 0 1 12.8,4.7 V 9.8 A 1.1,1.1 0 0 1 11.7,10.9 H 2.3 A 1.1,1.1 0 0 1 1.2,9.8 Z");
     private static readonly Geometry AudioListIconGeometry = Geometry.Parse("M 5,10 V 2.8 L 11.5,1.5 V 8.8 M 5,10 A 1.6,1.6 0 1 1 3.4,8.4 A 1.6,1.6 0 0 1 5,10 Z M 11.5,8.8 A 1.6,1.6 0 1 1 9.9,7.2 A 1.6,1.6 0 0 1 11.5,8.8 Z");
@@ -407,13 +405,13 @@ internal sealed class NoteTabBarController
 
         var border = new Border
         {
-            Height = isActive ? 28 : 25,
+            Height = isActive ? ActiveTabHeight : 25,
             MaxWidth = tab.Kind == "linked-note" ? 240 : 190,
             MinWidth = 72,
-            Padding = isActive ? new Thickness(10, 0, 5, 4) : new Thickness(10, 0, 5, 0),
-            CornerRadius = isActive ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
+            Padding = isActive ? new Thickness(11, 0, 5, 4) : new Thickness(10, 0, 5, 0),
+            CornerRadius = isActive ? new CornerRadius(0) : new CornerRadius(6),
             BorderThickness = isActive
-                ? (showSelectedRing ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0))
+                ? new Thickness(0)
                 : (showSelectedRing ? new Thickness(1) : new Thickness(0)),
             Cursor = Cursors.Hand,
             ToolTip = tab.Title,
@@ -425,8 +423,8 @@ internal sealed class NoteTabBarController
         {
             if (isActive)
             {
-                border.Background = (Brush)_window.Resources["TitleBarTabActiveBgBrush"];
-                border.BorderBrush = showSelectedRing ? accentBrush : (Brush)_window.Resources["TitleBarTabActiveBorderBrush"];
+                border.Background = Brushes.Transparent;
+                border.BorderBrush = Brushes.Transparent;
             }
             else if (showSelectedRing)
             {
@@ -538,23 +536,24 @@ internal sealed class NoteTabBarController
             }
         };
 
-        var menu = new ContextMenu();
+        var menu = NativeContextMenu.CreateEmpty();
         menu.Opened += (_, _) =>
         {
-            menu.Items.Clear();
             var tabNorm = NormalizeTabPath(tab.Path);
             var useBatch = _selectedTabPaths.Count > 1 && _selectedTabPaths.Contains(tabNorm);
             var targetTabs = useBatch ? GetSelectedTabsInOrder() : new List<NoteTabItem> { tab };
             var movableTabs = targetTabs.Where(t => !t.Kind.StartsWith("list-", StringComparison.Ordinal)).ToList();
 
+            var specs = new List<NativeMenuItemSpec>();
+            var actions = new Dictionary<string, Action>(StringComparer.Ordinal);
+
             if (targetTabs.Count > 1)
             {
-                var moveBatchItem = new MenuItem
-                {
-                    Header = Localizer.T("titlebar.moveSelectedToNewWindow").Replace("{n}", movableTabs.Count.ToString()),
-                    IsEnabled = movableTabs.Count > 0 && !string.IsNullOrWhiteSpace(_rootDir)
-                };
-                moveBatchItem.Click += (_, _) =>
+                specs.Add(NativeMenuItemSpec.Action(
+                    "moveBatch",
+                    Localizer.T("titlebar.moveSelectedToNewWindow").Replace("{n}", movableTabs.Count.ToString()),
+                    enabled: movableTabs.Count > 0 && !string.IsNullOrWhiteSpace(_rootDir)));
+                actions["moveBatch"] = () =>
                 {
                     if (movableTabs.Count > 0 && !string.IsNullOrWhiteSpace(_rootDir))
                     {
@@ -562,13 +561,11 @@ internal sealed class NoteTabBarController
                         StartCrossWindowTransfer(null, movableTabs, -1, null);
                     }
                 };
-                menu.Items.Add(moveBatchItem);
 
-                var closeBatchItem = new MenuItem
-                {
-                    Header = Localizer.T("titlebar.closeSelectedTabs").Replace("{n}", targetTabs.Count.ToString())
-                };
-                closeBatchItem.Click += (_, _) =>
+                specs.Add(NativeMenuItemSpec.Action(
+                    "closeBatch",
+                    Localizer.T("titlebar.closeSelectedTabs").Replace("{n}", targetTabs.Count.ToString())));
+                actions["closeBatch"] = () =>
                 {
                     ClearSelection();
                     PostWebMessage(new
@@ -577,14 +574,12 @@ internal sealed class NoteTabBarController
                         paths = targetTabs.Select(t => t.Path).ToList()
                     });
                 };
-                menu.Items.Add(closeBatchItem);
 
-                var closeOthersBatchItem = new MenuItem
-                {
-                    Header = Localizer.T("titlebar.closeOtherTabs"),
-                    IsEnabled = _noteTabs.Count > targetTabs.Count
-                };
-                closeOthersBatchItem.Click += (_, _) =>
+                specs.Add(NativeMenuItemSpec.Action(
+                    "closeOthersBatch",
+                    Localizer.T("titlebar.closeOtherTabs"),
+                    enabled: _noteTabs.Count > targetTabs.Count));
+                actions["closeOthersBatch"] = () =>
                 {
                     ClearSelection();
                     PostWebMessage(new
@@ -593,16 +588,14 @@ internal sealed class NoteTabBarController
                         paths = targetTabs.Select(t => t.Path).ToList()
                     });
                 };
-                menu.Items.Add(closeOthersBatchItem);
             }
             else
             {
-                var openNewWindowItem = new MenuItem
-                {
-                    Header = Localizer.T("titlebar.moveToNewWindow"),
-                    IsEnabled = !isListTab && !string.IsNullOrWhiteSpace(_rootDir)
-                };
-                openNewWindowItem.Click += (_, _) =>
+                specs.Add(NativeMenuItemSpec.Action(
+                    "moveSingle",
+                    Localizer.T("titlebar.moveToNewWindow"),
+                    enabled: !isListTab && !string.IsNullOrWhiteSpace(_rootDir)));
+                actions["moveSingle"] = () =>
                 {
                     if (!isListTab && !string.IsNullOrWhiteSpace(_rootDir))
                     {
@@ -610,32 +603,53 @@ internal sealed class NoteTabBarController
                         StartCrossWindowTransfer(null, new List<NoteTabItem> { tab }, -1, null);
                     }
                 };
-                menu.Items.Add(openNewWindowItem);
 
-                var closeOthersItem = new MenuItem
+                if (!isListTab && !string.IsNullOrWhiteSpace(tab.Path))
                 {
-                    Header = Localizer.T("titlebar.closeOtherTabs"),
-                    IsEnabled = _noteTabs.Count > 1
-                };
-                closeOthersItem.Click += (_, _) =>
+                    specs.Add(NativeMenuItemSpec.Action(
+                        "revealInTree",
+                        Localizer.T("titlebar.revealInTree")));
+                    actions["revealInTree"] = () =>
+                    {
+                        PostNoteTabAction("noteTabReveal", tab.Path);
+                    };
+
+                    specs.Add(NativeMenuItemSpec.Action(
+                        "copyPath",
+                        Localizer.T("notepad.menuCopyPath")));
+                    actions["copyPath"] = () =>
+                    {
+                        try { Clipboard.SetText(NotepadStore.ResolveCopyPath(tab.Path)); } catch { }
+                    };
+                }
+
+                specs.Add(NativeMenuItemSpec.Action(
+                    "closeOthers",
+                    Localizer.T("titlebar.closeOtherTabs"),
+                    enabled: _noteTabs.Count > 1));
+                actions["closeOthers"] = () =>
                 {
                     ClearSelection();
                     PostNoteTabAction("noteTabCloseOthers", tab.Path);
                 };
-                menu.Items.Add(closeOthersItem);
             }
 
-            var closeAllItem = new MenuItem
-            {
-                Header = Localizer.T("titlebar.closeAllTabs"),
-                IsEnabled = _noteTabs.Count > 0
-            };
-            closeAllItem.Click += (_, _) =>
+            specs.Add(NativeMenuItemSpec.Separator());
+            specs.Add(NativeMenuItemSpec.Action(
+                "closeAll",
+                Localizer.T("titlebar.closeAllTabs"),
+                enabled: _noteTabs.Count > 0));
+            actions["closeAll"] = () =>
             {
                 ClearSelection();
                 PostNoteTabAction("noteTabCloseAll");
             };
-            menu.Items.Add(closeAllItem);
+
+            NativeContextMenu.Populate(menu, specs, id =>
+            {
+                if (actions.TryGetValue(id, out var act))
+                    act();
+            });
         };
 
         border.ContextMenu = menu;
@@ -648,48 +662,99 @@ internal sealed class NoteTabBarController
         }
 
         var activeBg = (Brush)_window.Resources["TitleBarTabActiveBgBrush"];
-        var activeBorder = (Brush)_window.Resources["TitleBarTabActiveBorderBrush"];
+        var activeBorder = showSelectedRing ? accentBrush : (Brush)_window.Resources["TitleBarTabActiveBorderBrush"];
 
         var container = new Grid
         {
+            Height = ActiveTabHeight,
             Margin = new Thickness(-2, 4, -2, 0),
             VerticalAlignment = VerticalAlignment.Bottom
         };
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
         Panel.SetZIndex(container, 2);
 
-        var leftWing = new Grid
+        var fillPath = new System.Windows.Shapes.Path
         {
-            Width = 7,
-            Height = 7,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, -1, 0),
+            Fill = activeBg,
             IsHitTestVisible = false
         };
-        leftWing.Children.Add(new System.Windows.Shapes.Path { Data = TabLeftWingFillGeometry, Fill = activeBg });
-        leftWing.Children.Add(new System.Windows.Shapes.Path { Data = TabLeftWingStrokeGeometry, Stroke = activeBorder, StrokeThickness = 1 });
-        Grid.SetColumn(leftWing, 0);
-
-        Grid.SetColumn(border, 1);
-
-        var rightWing = new Grid
+        var strokePath = new System.Windows.Shapes.Path
         {
-            Width = 7,
-            Height = 7,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(-1, 0, 0, 0),
+            Stroke = activeBorder,
+            StrokeThickness = showSelectedRing ? 1.5 : 1,
+            StrokeStartLineCap = PenLineCap.Flat,
+            StrokeEndLineCap = PenLineCap.Flat,
             IsHitTestVisible = false
         };
-        rightWing.Children.Add(new System.Windows.Shapes.Path { Data = TabRightWingFillGeometry, Fill = activeBg });
-        rightWing.Children.Add(new System.Windows.Shapes.Path { Data = TabRightWingStrokeGeometry, Stroke = activeBorder, StrokeThickness = 1 });
-        Grid.SetColumn(rightWing, 2);
 
-        container.Children.Add(leftWing);
+        border.Margin = new Thickness(ActiveTabRadius, 0, ActiveTabRadius, 0);
+
+        container.SizeChanged += (_, e) =>
+        {
+            UpdateActiveTabGeometry(fillPath, strokePath, e.NewSize.Width, e.NewSize.Height);
+        };
+
+        container.Children.Add(fillPath);
+        container.Children.Add(strokePath);
         container.Children.Add(border);
-        container.Children.Add(rightWing);
         return container;
+    }
+
+    private static void UpdateActiveTabGeometry(
+        System.Windows.Shapes.Path fillPath,
+        System.Windows.Shapes.Path strokePath,
+        double width,
+        double height)
+    {
+        if (width < ActiveTabRadius * 4 || height < ActiveTabRadius * 2)
+            return;
+
+        const double r = ActiveTabRadius - 0.5; // 6.5px arc radius centered on 0.5px stroke grid
+        const double xLeft = ActiveTabRadius + 0.5; // 7.5px
+        var xRight = width - ActiveTabRadius - 0.5;
+        var yBottomStroke = height - 0.5;
+        const double yTop = 0.5;
+        const double yTopArcEnd = ActiveTabRadius; // 7.0px
+        var yBottomArcStart = height - ActiveTabRadius; // 21.0px
+        const double xInnerLeft = xLeft + r; // 14.0px
+        var xInnerRight = xRight - r;
+        const double xOuterLeft = xLeft - r; // 1.0px
+        var xOuterRight = xRight + r;
+
+        var arcSize = new Size(r, r);
+
+        var fillGeo = new StreamGeometry();
+        using (var ctx = fillGeo.Open())
+        {
+            ctx.BeginFigure(new Point(0, height), isFilled: true, isClosed: true);
+            ctx.LineTo(new Point(xOuterLeft, height), isStroked: false, isSmoothJoin: false);
+            ctx.ArcTo(new Point(xLeft, yBottomArcStart), arcSize, 0, false, SweepDirection.Counterclockwise, false, false);
+            ctx.LineTo(new Point(xLeft, yTopArcEnd), isStroked: false, isSmoothJoin: false);
+            ctx.ArcTo(new Point(xInnerLeft, yTop), arcSize, 0, false, SweepDirection.Clockwise, false, false);
+            ctx.LineTo(new Point(xInnerRight, yTop), isStroked: false, isSmoothJoin: false);
+            ctx.ArcTo(new Point(xRight, yTopArcEnd), arcSize, 0, false, SweepDirection.Clockwise, false, false);
+            ctx.LineTo(new Point(xRight, yBottomArcStart), isStroked: false, isSmoothJoin: false);
+            ctx.ArcTo(new Point(xOuterRight, height), arcSize, 0, false, SweepDirection.Counterclockwise, false, false);
+            ctx.LineTo(new Point(width, height), isStroked: false, isSmoothJoin: false);
+        }
+        fillGeo.Freeze();
+        fillPath.Data = fillGeo;
+
+        var strokeGeo = new StreamGeometry();
+        using (var ctx = strokeGeo.Open())
+        {
+            ctx.BeginFigure(new Point(0, yBottomStroke), isFilled: false, isClosed: false);
+            ctx.LineTo(new Point(xOuterLeft, yBottomStroke), isStroked: true, isSmoothJoin: true);
+            ctx.ArcTo(new Point(xLeft, yBottomArcStart), arcSize, 0, false, SweepDirection.Counterclockwise, true, true);
+            ctx.LineTo(new Point(xLeft, yTopArcEnd), isStroked: true, isSmoothJoin: true);
+            ctx.ArcTo(new Point(xInnerLeft, yTop), arcSize, 0, false, SweepDirection.Clockwise, true, true);
+            ctx.LineTo(new Point(xInnerRight, yTop), isStroked: true, isSmoothJoin: true);
+            ctx.ArcTo(new Point(xRight, yTopArcEnd), arcSize, 0, false, SweepDirection.Clockwise, true, true);
+            ctx.LineTo(new Point(xRight, yBottomArcStart), isStroked: true, isSmoothJoin: true);
+            ctx.ArcTo(new Point(xOuterRight, yBottomStroke), arcSize, 0, false, SweepDirection.Counterclockwise, true, true);
+            ctx.LineTo(new Point(width, yBottomStroke), isStroked: true, isSmoothJoin: true);
+        }
+        strokeGeo.Freeze();
+        strokePath.Data = strokeGeo;
     }
 
     private void BeginPotentialDrag(NoteTabItem tab)

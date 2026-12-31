@@ -3,11 +3,17 @@ let lastInitTheme = '';
 let themeObserverStarted = false;
 const activePreviewCallbacks = new Set<() => void>();
 
+const VALID_MERMAID_THEMES = new Set(['default', 'dark', 'forest', 'neutral', 'base']);
+
 export function isMermaidLang(lang: string | null | undefined): boolean {
   return (lang || '').trim().toLowerCase() === 'mermaid';
 }
 
-function currentMermaidTheme(): 'dark' | 'default' {
+function currentMermaidTheme(): string {
+  const configured = (document.documentElement.dataset.mermaidTheme || '').trim().toLowerCase();
+  if (configured && VALID_MERMAID_THEMES.has(configured)) {
+    return configured;
+  }
   return document.documentElement.dataset.themeScheme === 'dark' ? 'dark' : 'default';
 }
 
@@ -31,7 +37,10 @@ function ensureMermaidInit(): boolean {
         for (const cb of activePreviewCallbacks) cb();
       }
     });
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-scheme'] });
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-mermaid-theme', 'data-theme-scheme']
+    });
   }
   return true;
 }

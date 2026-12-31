@@ -35,6 +35,7 @@
     "notepadUndo": "Ctrl+Z",
     "notepadRedo": ["Ctrl+Y", "Ctrl+Shift+Z"],
     "notepadSelectAll": "Ctrl+A",
+    "notepadSelectAllDocument": "Ctrl+Shift+A",
     "notepadCopy": "Ctrl+C",
     "notepadCut": "Ctrl+X",
     "notepadIndent": "Tab",

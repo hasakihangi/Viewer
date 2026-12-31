@@ -80,7 +80,7 @@ public partial class NotepadWindow : Window
         UpdateTopmostButtonState();
         ApplyThemeChrome(ThemeStore.GetCurrent());
         UpdateWindowChromeState();
-        AppIcon.ApplyTo(this);
+        ApplyTaskbarAndIcon();
         RefreshLocalizedText();
 
         StateChanged += (_, _) =>
@@ -92,12 +92,14 @@ public partial class NotepadWindow : Window
         SizeChanged += (_, _) => ScheduleSaveAllOpenWindows();
         _tabBar.TabsChanged += OnTabsChanged;
         AppIcon.Changed += OnAppIconChanged;
+        TaskbarGrouping.Changed += OnTaskbarGroupingChanged;
         Localizer.Changed += OnLanguageChanged;
         ThemeStore.ThemeChanged += OnThemeChanged;
         Loaded += async (_, _) => await StartAsync();
         Closed += (_, _) =>
         {
             AppIcon.Changed -= OnAppIconChanged;
+            TaskbarGrouping.Changed -= OnTaskbarGroupingChanged;
             Localizer.Changed -= OnLanguageChanged;
             ThemeStore.ThemeChanged -= OnThemeChanged;
             NotepadStore.NoteChanged -= OnNoteChanged;
@@ -288,11 +290,13 @@ public partial class NotepadWindow : Window
 
     private void UpdateSidebarButtonState()
     {
-        SidebarIconFlip.ScaleX = _sidebarSide == "right" ? 1 : -1;
+        var isRight = _sidebarSide == "right";
+        SidebarIconFill.HorizontalAlignment = isRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        SidebarIconFill.CornerRadius = isRight ? new CornerRadius(0, 2, 2, 0) : new CornerRadius(2, 0, 0, 2);
         SidebarIconFill.Opacity = _sidebarHidden ? 0.18 : 1.0;
-        var sideTip = Localizer.T(_sidebarSide == "right" ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
         var toggleTip = Localizer.T(_sidebarHidden ? "titlebar.sidebarShowHint" : "titlebar.sidebarHideHint");
-        SidebarSideButton.ToolTip = sideTip + "\n" + toggleTip;
+        var sideTip = Localizer.T(isRight ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
+        SidebarSideButton.ToolTip = toggleTip + "\n" + sideTip;
     }
 
     private void UpdateTopmostButtonState()
@@ -306,19 +310,16 @@ public partial class NotepadWindow : Window
     private void ApplyThemeChrome(ThemeDefinition theme)
     {
         var tb = theme.TitleBar ?? new TitleBarTheme();
-        var bg = ParseBrush(tb.Background, "#FFFFFF");
-        var border = ParseBrush(tb.Border, "#E6E8EC");
-        var fg = ParseBrush(tb.Foreground, "#1C1D21");
-        var divider = ParseBrush(tb.Divider, "#D6DAE2");
-        var hover = ParseBrush(tb.Hover, "#0F000000");
-        var pressed = ParseBrush(tb.Pressed, "#1C000000");
+        var bg = ThemeStore.ParseBrush(tb.Background, "#FFFFFF");
+        var border = ThemeStore.ParseBrush(tb.Border, "#E6E8EC");
+        var fg = ThemeStore.ParseBrush(tb.Foreground, "#1C1D21");
+        var divider = ThemeStore.ParseBrush(tb.Divider, "#D6DAE2");
+        var hover = ThemeStore.ParseBrush(tb.Hover, "rgba(0, 0, 0, 0.06)");
+        var pressed = ThemeStore.ParseBrush(tb.Pressed, "rgba(0, 0, 0, 0.11)");
 
-        var pageBgHex = theme.Colors.TryGetValue("--bg", out var v) && !string.IsNullOrWhiteSpace(v) ? v : "#F4F5F7";
-        var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
-        var mutedHex = theme.Colors.TryGetValue("--muted", out var mv) && !string.IsNullOrWhiteSpace(mv) ? mv : "#6B707A";
-        var mutedBrush = ParseBrush(mutedHex, "#6B707A");
-        var accentHex = theme.Colors.TryGetValue("--accent", out var av) && !string.IsNullOrWhiteSpace(av) ? av : "#E23D3D";
-        var accentBrush = ParseBrush(accentHex, "#E23D3D");
+        var pageBg = ThemeStore.ParseBrush(theme.GetCssVar("--bg", "#F4F5F7"), "#F4F5F7");
+        var mutedBrush = ThemeStore.ParseBrush(theme.GetCssVar("--muted", "#6B707A"), "#6B707A");
+        var accentBrush = ThemeStore.ParseBrush(theme.GetCssVar("--accent", "#E23D3D"), "#E23D3D");
 
         TitleBarBorder.Background = bg;
         TitleBarBottomLine.Fill = border;
@@ -338,25 +339,6 @@ public partial class NotepadWindow : Window
         }
         UpdateTopmostButtonState();
         _tabBar.RenderNoteTabs();
-    }
-
-    private static SolidColorBrush ParseBrush(string? hex, string fallback)
-    {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(hex))
-            {
-                var color = (Color)ColorConverter.ConvertFromString(hex);
-                var brush = new SolidColorBrush(color);
-                brush.Freeze();
-                return brush;
-            }
-        }
-        catch { }
-        var fb = (Color)ColorConverter.ConvertFromString(fallback);
-        var fbBrush = new SolidColorBrush(fb);
-        fbBrush.Freeze();
-        return fbBrush;
     }
 
     private void UpdateWindowChromeState()
@@ -397,24 +379,24 @@ public partial class NotepadWindow : Window
 
     private void OnSidebarSideClick(object sender, RoutedEventArgs e)
     {
-        _sidebarSide = _sidebarSide == "right" ? "left" : "right";
-        UpdateSidebarButtonState();
-        ScheduleSaveAllOpenWindows();
-        if (Browser.CoreWebView2 == null)
-            return;
-        var json = JsonSerializer.Serialize(new { type = "sidebarSideChanged", side = _sidebarSide }, JsonOptions);
-        Browser.CoreWebView2.PostWebMessageAsJson(json);
-    }
-
-    private void OnSidebarSideRightClick(object sender, MouseButtonEventArgs e)
-    {
-        e.Handled = true;
         _sidebarHidden = !_sidebarHidden;
         UpdateSidebarButtonState();
         ScheduleSaveAllOpenWindows();
         if (Browser.CoreWebView2 == null)
             return;
         var json = JsonSerializer.Serialize(new { type = "sidebarVisibilityChanged", hidden = _sidebarHidden }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    private void OnSidebarSideRightClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _sidebarSide = _sidebarSide == "right" ? "left" : "right";
+        UpdateSidebarButtonState();
+        ScheduleSaveAllOpenWindows();
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "sidebarSideChanged", side = _sidebarSide }, JsonOptions);
         Browser.CoreWebView2.PostWebMessageAsJson(json);
     }
 
@@ -484,7 +466,6 @@ public partial class NotepadWindow : Window
             await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeStore.BuildEarlyInitScript(ThemeStore.GetCurrent()));
             core.NavigationCompleted += (_, _) =>
             {
-                Browser.Visibility = Visibility.Visible;
                 Browser.Focus();
             };
             NotepadStore.NoteChanged += OnNoteChanged;
@@ -516,12 +497,27 @@ public partial class NotepadWindow : Window
         if (string.IsNullOrEmpty(message))
             return;
 
-        _tabBar.TryHandleWebMessage(message);
+        if (_tabBar.TryHandleWebMessage(message))
+            return;
+
+        NativeContextMenu.TryHandleWebMessage(this, Browser, message);
+    }
+
+    private void ApplyTaskbarAndIcon()
+    {
+        var separated = TaskbarGrouping.IsSeparated;
+        TaskbarGrouping.ApplyTo(this, WindowTaskbarRole.Notepad);
+        AppIcon.ApplyTo(this, separated ? AppIconBadge.Notepad : AppIconBadge.None);
     }
 
     private void OnAppIconChanged()
     {
-        Dispatcher.InvokeAsync(() => AppIcon.ApplyTo(this));
+        Dispatcher.InvokeAsync(ApplyTaskbarAndIcon);
+    }
+
+    private void OnTaskbarGroupingChanged()
+    {
+        Dispatcher.InvokeAsync(ApplyTaskbarAndIcon);
     }
 
     private void OnThemeChanged(ThemeDefinition theme)

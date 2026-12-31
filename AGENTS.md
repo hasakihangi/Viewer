@@ -8,7 +8,7 @@ start.bat                      构建并启动 Debug
 src/                           WPF 窗口与后端源码（App / MainWindow / NotepadWindow / Host）
 config/                        内置配置（i18n/、themes/、keybindings.json）
 default-dicts/                 内置默认日语词典原始包
-modules/                       内嵌类库（dict、i18n，均为 csharp + ts 双端模块）
+modules/                       内嵌类库（dict、i18n，均为 cs + ts 双端模块）
 web/src/                       前端 TypeScript 源码
 web/js/                        tsc 编译产物（.gitignore，自动生成）
 web/css/ / vendor/             样式与第三方库
@@ -23,7 +23,7 @@ docs/                          架构与速查文档
 - [docs/keybindings.md](docs/keybindings.md)：分集合快捷键架构与覆盖配置
 - [docs/bridge-contract.md](docs/bridge-contract.md)：前后端通信约定与消息类型
 - [docs/note-syntax.md](docs/note-syntax.md)：笔记文件格式、块级/行内语法、转义与粘贴解析规则
-- [docs/glossary.md](docs/glossary.md)：项目术语与前后端代码/DOM 命名对照
+- [docs/glossary.md](docs/glossary.md)：项目中英文术语表（关联代码命名）
 
 > 维护约定：调整模块边界、存储格式或通信契约时同步更新对应文档；不记录易变的功能细节。
 

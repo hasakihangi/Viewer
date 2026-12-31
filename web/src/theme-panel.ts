@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { i18n, t } from './i18n.js';
 import { pushModal, popModal, isModalOpen } from './modal.js';
 import { esc, hooks } from './state.js';
 import {
@@ -16,17 +16,6 @@ const navEl = document.getElementById('themePanelNav');
 const detailTitleEl = document.getElementById('themePanelDetailTitle');
 const searchInput = document.getElementById('themePanelSearch') as HTMLInputElement | null;
 const bodyEl = document.getElementById('themePanelBody');
-
-const TYPOGRAPHY_VAR_KEYS = new Set([
-  '--font-family',
-  '--code-font-family',
-  '--text',
-  '--muted',
-  '--editor-font-size',
-  '--editor-line-height',
-  '--editor-letter-spacing',
-  '--tab-w'
-]);
 
 export function isThemePanelOpen(): boolean {
   return isModalOpen('themePanel');
@@ -48,12 +37,24 @@ function isColorLike(value: string): boolean {
 
 function renderSwatch(value: string): string {
   if (!isColorLike(value)) return '';
-  return `<span class="theme-swatch" style="background:${esc(value)}" aria-hidden="true"></span>`;
+  return `<span class="theme-swatch" data-swatch="${esc(value)}" aria-hidden="true"></span>`;
 }
 
-function readComputedVar(style: CSSStyleDeclaration, name: string, fallback: string): string {
-  const val = style.getPropertyValue(name).trim();
-  return val || fallback;
+function applySwatches(container: ParentNode): void {
+  for (const el of container.querySelectorAll<HTMLElement>('[data-swatch]')) {
+    const color = el.dataset.swatch;
+    if (color) {
+      el.style.backgroundColor = color;
+    }
+  }
+}
+
+function getSectionTitle(sectionKey: string): string {
+  const i18nKey = `theme.section.${sectionKey}`;
+  if (i18n.hasString(i18nKey)) {
+    return `${t(i18nKey)} (${sectionKey})`;
+  }
+  return sectionKey;
 }
 
 function renderNav(): void {
@@ -96,11 +97,9 @@ function renderDetail(): void {
     return `${label} ${key} ${value}`.toLowerCase().includes(q);
   };
 
-  const rootStyle = getComputedStyle(document.documentElement);
   const schemeLabel = theme.colorScheme === 'dark' ? t('theme.schemeDark') : t('theme.schemeLight');
   const sourceLabel = theme.isUser ? t('theme.sourceUser') : t('theme.sourceBuiltin');
 
-  // 1. Overview / Meta
   const metaRows = [
     { label: t('theme.metaId'), key: 'id', value: theme.id },
     { label: t('theme.metaScheme'), key: 'colorScheme', value: schemeLabel },
@@ -108,45 +107,10 @@ function renderDetail(): void {
     ...(theme.sourcePath ? [{ label: t('theme.metaPath'), key: 'sourcePath', value: theme.sourcePath }] : [])
   ].filter((row) => matches(row.label, row.key, row.value));
 
-  // 2. Typography & Format
-  const fontFamily = readComputedVar(rootStyle, '--font-family', rootStyle.fontFamily || 'system-ui');
-  const codeFont = readComputedVar(rootStyle, '--code-font-family', 'ui-monospace, monospace');
-  const textColor = theme.colors?.['--text'] || readComputedVar(rootStyle, '--text', '');
-  const mutedColor = theme.colors?.['--muted'] || readComputedVar(rootStyle, '--muted', '');
-  const fontSize = readComputedVar(rootStyle, '--editor-font-size', '15px');
-  const lineHeight = readComputedVar(rootStyle, '--editor-line-height', '1.7');
-  const letterSpacing = readComputedVar(rootStyle, '--editor-letter-spacing', '0.01em');
-  const tabWidth = readComputedVar(rootStyle, '--tab-w', '2em');
-  const smoothing = theme.colorScheme === 'dark' ? 'antialiased' : 'auto';
-
-  const typoRows = [
-    { label: t('theme.typoFontFamily'), key: '--font-family', value: fontFamily },
-    { label: t('theme.typoCodeFont'), key: '--code-font-family', value: codeFont },
-    ...(textColor ? [{ label: t('theme.typoTextColor'), key: '--text', value: textColor }] : []),
-    ...(mutedColor ? [{ label: t('theme.typoMutedColor'), key: '--muted', value: mutedColor }] : []),
-    { label: t('theme.typoFontSize'), key: '--editor-font-size', value: fontSize },
-    { label: t('theme.typoLineHeight'), key: '--editor-line-height', value: lineHeight },
-    { label: t('theme.typoLetterSpacing'), key: '--editor-letter-spacing', value: letterSpacing },
-    { label: t('theme.typoTabWidth'), key: '--tab-w', value: tabWidth },
-    { label: t('theme.typoSmoothing'), key: '-webkit-font-smoothing', value: smoothing }
-  ].filter((row) => matches(row.label, row.key, row.value));
-
-  // 3. Colors (theme CSS variables excluding typography vars)
-  const colorEntries = Object.entries(theme.colors || {})
-    .filter(([key]) => !TYPOGRAPHY_VAR_KEYS.has(key))
-    .map(([key, value]) => ({ key, value }))
-    .filter((row) => matches(row.key, row.key, row.value));
-
-  // 4. Title Bar colors
-  const titleBarEntries = Object.entries(theme.titleBar || {})
-    .filter(([, value]) => typeof value === 'string' && value.trim().length > 0)
-    .map(([key, value]) => ({ key: `titleBar.${key}`, value }))
-    .filter((row) => matches(row.key, row.key, row.value));
-
-  const sections: string[] = [];
+  const htmlSections: string[] = [];
 
   if (metaRows.length > 0) {
-    sections.push(`<section class="theme-section">
+    htmlSections.push(`<section class="theme-section">
       <h3 class="theme-section-title">${esc(t('theme.sectionMeta'))}</h3>
       <div class="theme-kv-list">
         ${metaRows.map((row) => `<div class="theme-kv-row">
@@ -157,27 +121,27 @@ function renderDetail(): void {
     </section>`);
   }
 
-  if (typoRows.length > 0) {
-    const previewHtml = !q
+  // Render JSON sections 1:1 in their original order
+  const rawSections = theme.sections || {};
+  for (const [sectionKey, entries] of Object.entries(rawSections)) {
+    if (!entries || typeof entries !== 'object') continue;
+    const sectionTitle = getSectionTitle(sectionKey);
+    const rows = Object.entries(entries)
+      .filter(([, value]) => typeof value === 'string' && value.trim().length > 0)
+      .map(([key, value]) => ({ key, fullKey: `${sectionKey}.${key}`, value }))
+      .filter((row) => matches(sectionTitle, row.fullKey, row.value));
+
+    if (rows.length === 0) continue;
+
+    const previewHtml = !q && sectionKey === 'editor'
       ? `<div class="theme-typo-preview">${esc(t('theme.previewSample'))}</div>`
       : '';
-    sections.push(`<section class="theme-section">
-      <h3 class="theme-section-title">${esc(t('theme.sectionTypography'))}</h3>
+
+    htmlSections.push(`<section class="theme-section">
+      <h3 class="theme-section-title">${esc(sectionTitle)}</h3>
       ${previewHtml}
       <div class="theme-kv-list">
-        ${typoRows.map((row) => `<div class="theme-kv-row">
-          <span class="theme-kv-label">${esc(row.label)} <span class="theme-kv-key">${esc(row.key)}</span></span>
-          <span class="theme-val-wrap">${renderSwatch(row.value)}<code class="theme-kv-value" title="${esc(row.value)}">${esc(row.value)}</code></span>
-        </div>`).join('')}
-      </div>
-    </section>`);
-  }
-
-  if (colorEntries.length > 0) {
-    sections.push(`<section class="theme-section">
-      <h3 class="theme-section-title">${esc(t('theme.sectionColors'))}</h3>
-      <div class="theme-kv-list">
-        ${colorEntries.map((row) => `<div class="theme-kv-row">
+        ${rows.map((row) => `<div class="theme-kv-row">
           <span class="theme-kv-label"><code class="theme-var-name">${esc(row.key)}</code></span>
           <span class="theme-val-wrap">${renderSwatch(row.value)}<code class="theme-kv-value" title="${esc(row.value)}">${esc(row.value)}</code></span>
         </div>`).join('')}
@@ -185,24 +149,13 @@ function renderDetail(): void {
     </section>`);
   }
 
-  if (titleBarEntries.length > 0) {
-    sections.push(`<section class="theme-section">
-      <h3 class="theme-section-title">${esc(t('theme.sectionTitleBar'))}</h3>
-      <div class="theme-kv-list">
-        ${titleBarEntries.map((row) => `<div class="theme-kv-row">
-          <span class="theme-kv-label"><code class="theme-var-name">${esc(row.key)}</code></span>
-          <span class="theme-val-wrap">${renderSwatch(row.value)}<code class="theme-kv-value" title="${esc(row.value)}">${esc(row.value)}</code></span>
-        </div>`).join('')}
-      </div>
-    </section>`);
-  }
-
-  if (sections.length === 0) {
+  if (htmlSections.length === 0) {
     bodyEl.innerHTML = `<div class="kb-empty">${esc(t('theme.emptyFilter'))}</div>`;
     return;
   }
 
-  bodyEl.innerHTML = sections.join('');
+  bodyEl.innerHTML = htmlSections.join('');
+  applySwatches(bodyEl);
 }
 
 function renderAll(): void {

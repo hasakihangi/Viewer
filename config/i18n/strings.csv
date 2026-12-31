@@ -114,6 +114,8 @@ media.progressAria,进度,Progress,再生位置
 media.volumeAria,音量,Volume,音量
 media.externalSubPrefix,外挂 · {name},External · {name},外部 · {name}
 media.embeddedSubPrefix,内嵌 {n},Embedded {n},埋め込み {n}
+media.folderPlaylistAria,当前文件夹播放列表,Current folder playlist,現在のフォルダの再生リスト
+media.folderPlaylistTip,点击查看当前文件夹播放列表,Click to view current folder playlist,クリックして現在のフォルダの再生リストを表示
 lyrics.closeAria,关闭,Close,閉じる
 lyrics.empty,还没有正在播放的歌曲,No song is currently playing,再生中の曲はありません
 lyrics.noLyrics,暂无歌词,No lyrics available,歌詞がありません
@@ -167,6 +169,7 @@ lyrics.videoClarityMenu,视频清晰度,Video Clarity,映像の鮮明度
 lyrics.addNote,添加笔记,Add Note,ノートを追加
 lyrics.openNote,打开笔记,Open Note,ノートを開く
 lyrics.openVideoPlaylist,打开所属播放列表,Open Video Playlist,再生リストを開く
+lyrics.openAudioPlaylist,打开所属播放列表,Open Playlist,再生リストを開く
 lyrics.videoSubBelow,画面下方独立字幕区,Subtitles Below Video,映像の下に字幕を表示
 lyrics.speakTitle,朗读发音,Pronounce,発音を読み上げ
 lyrics.noVoice,没有可用的日语语音,No Japanese voice available,利用可能な日本語音声がありません
@@ -181,8 +184,6 @@ notepad.linkTitle,关联笔记文件夹,Link Notes Folder,ノートフォルダ�
 notepad.linkDesc,选择一个本地文件夹用来存放你的 .txt 笔记与 .note 图片目录。,Choose a local folder to store your .txt notes and .note image folders.,ローカルフォルダを選択して .txt ノートと .note 画像フォルダを保存します。
 notepad.linkBtn,选择笔记文件夹,Select Notes Folder,ノートフォルダを選択
 notepad.pickFolderTitle,选择 Note Pad 笔记文件夹,Select Note Pad Notes Folder,Note Pad ノートフォルダを選択
-notepad.emptyTitle,还没有打开笔记,No note open,ノートが開かれていません
-notepad.emptyDesc,从左侧目录树选择一篇笔记，或新建一篇笔记开始记录。,Select a note from the tree on the left, or create a new note to start writing.,左のツリーからノートを選択するか、新しいノートを作成してください。
 notepad.untitled,未命名,Untitled,無題
 notepad.emptyMath,空公式,Empty Formula,空の数式
 notepad.mathPlaceholder,输入 LaTeX 公式（Esc 或点击外部完成渲染）,Enter LaTeX formula (Esc or click outside to render),LaTeX 数式を入力（Esc または外側をクリックで確定）
@@ -277,10 +278,10 @@ settings.zoom,缩放,Zoom,拡大率
 settings.iconFailed,设置图标失败，请选择有效的图片文件,Failed to set icon. Please choose a valid image file.,アイコンの設定に失敗しました。有効な画像ファイルを選択してください。
 settings.iconCustom,已自定义图标,Custom icon active,カスタムアイコンを使用中
 settings.iconDefault,默认图标,Default icon,デフォルトアイコン
-titlebar.sidebarLeft,侧边栏移至右侧,Move sidebar to right,サイドバーを右へ移動
-titlebar.sidebarRight,侧边栏移至左侧,Move sidebar to left,サイドバーを左へ移動
-titlebar.sidebarHideHint,右键隐藏侧边栏,Right-click to hide sidebar,右クリックでサイドバーを非表示
-titlebar.sidebarShowHint,右键显示侧边栏,Right-click to show sidebar,右クリックでサイドバーを表示
+titlebar.sidebarLeft,右键移至右侧,Right-click to move sidebar to right,右クリックでサイドバーを右へ移動
+titlebar.sidebarRight,右键移至左侧,Right-click to move sidebar to left,右クリックでサイドバーを左へ移動
+titlebar.sidebarHideHint,隐藏侧边栏,Hide sidebar,サイドバーを非表示
+titlebar.sidebarShowHint,显示侧边栏,Show sidebar,サイドバーを表示
 settings.adjustIcon,调整区域,Adjust Area,範囲を調整
 settings.cropTitle,剪裁和旋转,Crop & Rotate,切り抜きと回転
 settings.rotate,旋转,Rotate,回転
@@ -317,6 +318,10 @@ repeat.timesUnit,{n} 次,{n}×,{n} 回
 repeat.linesUnit,{n} 句,{n} lines,{n} 文
 repeat.secUnit,{n}s,{n}s,{n}秒
 repeat.pausing,停顿中,Pausing,一時停止中
+settings.autoStart,开机启动,Launch at Startup,自動起動
+settings.autoStartHint,登录 Windows 时自动启动 Viewer,Automatically start Viewer when signing in to Windows,Windows サインイン時に Viewer を自動起動
+settings.separateTaskbar,独立任务栏图标,Separate Taskbar Icons,タスクバーアイコンを分離
+settings.separateTaskbarHint,在任务栏中分开显示主窗口和独立笔记窗口，并添加角标标识,Show main window and standalone notepad windows as separate taskbar icons with corner badges,メインウィンドウと独立ノートウィンドウをタスクバーで分けて表示し、バッジを付ける
 settings.debugMode,调试模式,Debug Mode,デバッグモード
 settings.debugModeHint,显示时间轴等调试信息,Show debug overlays such as timestamps,タイムスタンプなどのデバッグ情報を表示
 settings.cache,缓存,Cache,キャッシュ
@@ -371,7 +376,8 @@ kb.act.repeatNext,跟读下一句,Next Repeat Sentence,次の文へ（リピー�
 kb.act.notepadSave,立即保存笔记,Save Note,ノートを保存
 kb.act.notepadUndo,撤销,Undo,元に戻す
 kb.act.notepadRedo,重做,Redo,やり直し
-kb.act.notepadSelectAll,全选笔记内容,Select All,すべて選択
+kb.act.notepadSelectAll,逐级全选,Progressive Select All,段階的に全選択
+kb.act.notepadSelectAllDocument,全选整篇笔记,Select Entire Note,ノート全体を全選択
 kb.act.notepadCopy,复制（文本 / 图片）,Copy (Text / Image),コピー（テキスト / 画像）
 kb.act.notepadCut,剪切（文本 / 图片）,Cut (Text / Image),切り取り（テキスト / 画像）
 kb.act.notepadIndent,增加缩进,Indent,インデント
@@ -435,11 +441,17 @@ ctxMenu.group.notepadEditor,笔记编辑器,Note Editor,ノートエディター
 ctxMenu.group.notepadTable,笔记表格,Note Table,ノートテーブル
 ctxMenu.group.quickNoteTitle,快速笔记标题,Quick Note Title,クイックノートタイトル
 theme.panelTitle,颜色主题与配置,Color Theme & Configuration,カラーテーマと設定
+theme.name.light,浅色（默认）,Light (Default),ライト（デフォルト）
+theme.name.gray,中灰,Medium Gray,ミディアムグレー
+theme.name.dark,深色,Dark,ダーク
 theme.searchPlaceholder,搜索配置项、颜色或变量名…,Filter settings, colors, or CSS variables…,設定項目・色・変数名で検索…
 theme.sectionMeta,主题信息,Theme Info,テーマ情報
-theme.sectionTypography,字体与排版格式,Typography & Format,フォントと書式
-theme.sectionColors,颜色配置,Colors,カラー設定
-theme.sectionTitleBar,窗口标题栏,Window Title Bar,タイトルバー
+theme.section.titleBar,窗口标题栏,Window Title Bar,タイトルバー
+theme.section.surfaces,背景与表面,Surfaces & Borders,背景・サーフェス
+theme.section.sidebar,侧边栏,Sidebar,サイドバー
+theme.section.editor,编辑器与排版,Editor & Typography,エディター・組版
+theme.section.interactive,交互与强调色,Interactive & Accents,インタラクション
+theme.section.overlay,浮层与命令面板,Overlays & Palette,オーバーレイ・パレット
 theme.metaId,主题 ID,Theme ID,テーマ ID
 theme.metaScheme,配色方案,Color Scheme,カラースキーム
 theme.metaSource,来源,Source,ソース
@@ -460,3 +472,22 @@ theme.typoSmoothing,字体平滑,Font Smoothing,フォント平滑化
 theme.previewSample,Aa Bb 123 — 正文字体、亮度与字间距效果预览,Aa Bb 123 — Sample body text with current color and spacing,Aa Bb 123 — 現在の文字色と文字間隔のプレビュー
 theme.emptyFilter,没有匹配的配置项,No matching configuration entries,一致する設定項目がありません
 theme.footerHint,只读检查视图：内置主题位于 config\themes\，可在 %APPDATA%\Viewer\themes\ 新增或覆写 JSON,Read-only inspector: built-in themes live in config\themes\; override or add custom JSON in %APPDATA%\Viewer\themes\,読み取り専用ビュー：組み込みテーマは config\themes\、カスタムは %APPDATA%\Viewer\themes\ に配置します
+notepad.tagsTitle,笔记标签,Note Tags,ノートタグ
+notepad.tagsEmpty,暂无标签,No tags yet,タグはありません
+notepad.newTagTitle,新建笔记标签,New Note Tag,新規ノートタグ
+notepad.editTagTitle,编辑笔记标签,Edit Note Tag,ノートタグを編集
+notepad.tagNamePlaceholder,输入标签名称…,Tag name…,タグ名を入力…
+notepad.tagExists,标签已存在,Tag already exists,タグは既に存在します
+notepad.tagEmpty,请输入标签名称,Please enter a tag name,タグ名を入力してください
+notepad.tagNoColor,无颜色,No Color,色なし
+notepad.menuTags,标签,Tags,タグ
+notepad.menuNewTag,新建标签…,New Tag…,新規タグ…
+notepad.menuEditTag,编辑标签…,Edit Tag…,タグを編集…
+notepad.menuDeleteTag,删除标签,Delete Tag,タグを削除
+notepad.tagFilterEmpty,没有同时包含所选标签的笔记,No notes match the selected tags,選択したタグに一致するノートはありません
+notepad.tagFilterClear,清除筛选,Clear Filter,フィルターを解除
+notepad.tagNameLabel,名称,Name,名前
+notepad.tagColorLabel,颜色,Color,色
+notepad.tagColorPageTitle,设置颜色,Choose Color,色を設定
+notepad.tagBack,返回,Back,戻る
+titlebar.revealInTree,在目录中定位,Reveal in Sidebar,サイドバーで表示

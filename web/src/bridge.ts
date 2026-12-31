@@ -1,6 +1,7 @@
 import type {
   AnalyzeLinesResponse,
   AppIconInfo,
+  AutoStartResponse,
   ClearMediaCacheResponse,
   DictionaryListState,
   DirectoryListResponse,
@@ -83,6 +84,14 @@ export const bridgeClient = {
     parseBridgeJson<Record<string, unknown>>(await rawBridge.loadSettings(), {}),
   saveSettings: (data: Record<string, unknown>): Promise<string> =>
     rawBridge.saveSettings(JSON.stringify(data)),
+  getAutoStart: async (): Promise<AutoStartResponse> =>
+    parseBridgeJson<AutoStartResponse>(await rawBridge.getAutoStart(), { enabled: false }),
+  setAutoStart: async (enabled: boolean): Promise<AutoStartResponse> =>
+    parseBridgeJson<AutoStartResponse>(await rawBridge.setAutoStart(enabled), { ok: false, enabled: false }),
+  getSeparateNotepadTaskbar: async (): Promise<AutoStartResponse> =>
+    parseBridgeJson<AutoStartResponse>(await rawBridge.getSeparateNotepadTaskbar(), { enabled: false }),
+  setSeparateNotepadTaskbar: async (enabled: boolean): Promise<AutoStartResponse> =>
+    parseBridgeJson<AutoStartResponse>(await rawBridge.setSeparateNotepadTaskbar(enabled), { ok: false, enabled: false }),
   listThemes: async (): Promise<ThemeListResponse> =>
     parseBridgeJson<ThemeListResponse>(await rawBridge.listThemes(), {}),
   setTheme: async (id: string): Promise<OkResponse> =>

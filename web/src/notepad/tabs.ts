@@ -33,6 +33,7 @@ export interface NoteTabActionContext {
   saveNotepadNow?: () => Promise<void>;
   openNote?: (path: string) => Promise<void>;
   openAlbumTab?: (path: string) => Promise<void>;
+  revealInTree?: (path: string) => Promise<void>;
   updateMainViewVisibility?: () => void;
   markActiveNoteInTree?: () => void;
   clearActiveNote?: () => Promise<void>;
@@ -374,6 +375,14 @@ async function removeTabsBatch(targetPaths: string[], ctx: NoteTabActionContext)
 export async function handleNoteTabAction(data: NoteTabActionData | null | undefined, ctx: NoteTabActionContext = {}): Promise<void> {
   const { saveNotepadNow, updateMainViewVisibility, markActiveNoteInTree, clearActiveNote } = ctx;
   if (!data || !data.type) return;
+
+  if (data.type === 'noteTabReveal') {
+    const targetPath = data.path;
+    if (targetPath && ctx.revealInTree) {
+      await ctx.revealInTree(targetPath);
+    }
+    return;
+  }
 
   if (data.type === 'noteTabSelect') {
     const targetPath = data.path;

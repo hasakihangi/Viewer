@@ -60,6 +60,7 @@ export interface TableNoteBlock {
   rows: string[][];
   tabLevel?: number;
   syntax?: 'at' | 'md';
+  colWidths?: number[];
 }
 
 export type NoteBlock =
@@ -92,11 +93,29 @@ export interface NotepadTreeFolderItem {
   hasChildren?: boolean;
 }
 
+export interface NoteTagDef {
+  name: string;
+  color: string | null;
+}
+
+export interface NotepadTagsResponse {
+  ok?: boolean;
+  reason?: string;
+  tags?: NoteTagDef[];
+}
+
+export interface NotepadFilterTagsResponse {
+  ok?: boolean;
+  reason?: string;
+  notes?: NotepadTreeEntryItem[];
+}
+
 export interface NotepadTreeEntryItem {
   name: string;
   path: string;
   updatedAt?: number;
   createdAt?: number | null;
+  tags?: string[];
 }
 
 export interface NotepadTreeResponse {

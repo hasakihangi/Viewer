@@ -4,7 +4,7 @@
 
 > 核心实现位置：
 > - 后端解析与落盘：[NotepadStore.Parser.cs](file:///f:/CSharpProjects/Viewer/src/Host/NotepadStore.Parser.cs)
-> - 前端语法与序列化：[web/src/notepad/utils.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/utils.ts)、[editor.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/editor.ts)、[code-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/code-block.ts)、[mermaid.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/mermaid.ts)、[table-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/table-block.ts)、[clipboard.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/clipboard.ts)
+> - 前端语法与序列化：[web/src/notepad/utils.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/utils.ts)、[editor.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/editor.ts)、[code-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/code-block.ts)、[math-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/math-block.ts)、[mermaid.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/mermaid.ts)、[preview-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/preview-block.ts)、[table-block.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/table-block.ts)、[clipboard.ts](file:///f:/CSharpProjects/Viewer/web/src/notepad/clipboard.ts)
 
 ---
 
@@ -46,9 +46,9 @@ create-time: 2026-01-01 12:00:00
 
 ### 3.1 标题与折叠闭合（`>` / `<`）
 
-- **创建标题**：在普通文本行首输入 1–6 个 `>` 加一个空格（例如 `> 一级标题`、`>> 二级标题`），立即转为对应级别标题块。
-- **退回文本**：光标在标题行首按 `Backspace`，标题转为普通文本块。
-- **折叠区间**：输入与标题同级的 `<`~`<<<<<<` 加空格或 `Enter` 生成闭合块，与上方最近的同级标题配对（中间不能被更高级或同级标题打断）。
+- **创建标题**：在普通文本行首输入 1–6 个 `>` 加一个空格（例如 `> 一级标题`、`>> 二级标题`），立即转为对应级别标题块；若下方尚未存在匹配的同级闭合块，则自动在下方生成对应的 `<`~`<<<<<<` 闭合块。
+- **退回与删除**：光标在标题行首按 `Backspace` 可将标题退回普通文本块；无论是退回文本还是通过选区/`Delete`/`Ctrl+X` 删除标题块，都会自动联动删除其原先配对的闭合块（支持 `Ctrl+Z` 一步撤销）。
+- **折叠区间**：也可手动输入与标题同级的 `<`~`<<<<<<` 加空格或 `Enter` 生成闭合块，与上方最近的同级标题配对（中间不能被更高级或同级标题打断）。
   - 配对成功后，标题获得 `.has-close` 状态，点击标题左侧折叠命中区即可展开/折叠中间所有块（`data-collapsed="true"`）。
 
 ```text
@@ -69,7 +69,9 @@ create-time: 2026-01-01 12:00:00
 
 - **单行触发**：直接输入 `$$E = mc^2$$` 立即渲染为块级公式。
 - **多行触发**：输入 `$$` 后按 `Enter`，打开公式编辑框。
-- **编辑与提交**：点击已渲染的公式块进入编辑态；按 `Ctrl+Enter`、`Esc` 或失焦提交渲染；内容清空提交则退回普通文本块。
+- **Typora 风格实时预览与统一导航**（与 Mermaid 图表共享交互控制器）：
+  - 非聚焦态折叠源码仅显示渲染结果；点击或通过方向键（上方 `↓` / 下方 `↑`）移入时展开源码（不显示 `$$` 围栏），并在上方实时渲染 KaTeX 预览。
+  - 首行 `↑` / 末行 `↓` 可移出到相邻块；`Ctrl+Enter` 退出到下一行、`Esc` 或失焦折叠回预览态；空块按 `Backspace` 或清空失焦则退回普通文本块。
 
 ```text
 $$
@@ -84,7 +86,7 @@ $$
   2. 若上方存在未闭合的 ```` ```[lang] ```` 文本行，在下方输入 ```` ``` ```` + `Enter` 会自动将中间所有行包裹为代码块。
 - **修改语言**：双击代码块左上角的语言徽标（默认 `text`）可直接编辑语言标识，`Enter` 确认、`Esc` 取消。
 - **内置语法高亮语言**：`code`、`c`/`h`/`cpp`/`c++`/`cc`/`cxx`/`hpp`/`hh`、`cs`/`c#`/`csharp`、`js`/`jsx`/`mjs`/`cjs`/`javascript`、`ts`/`tsx`/`mts`/`cts`/`typescript`、`java`、`go`/`golang`、`rust`/`rs`、`swift`、`kotlin`/`kt`、`php`、`dart`、`glsl`/`hlsl`/`wgsl`、`json`/`jsonc`、`python`/`py`。
-- **Mermaid 图表**：语言设为 `mermaid` 时，自动渲染实时 SVG 预览（`.np-mermaid-preview`）；语法有效且失焦时自动折叠源码仅显示图表（点击可重新展开编辑），并随应用明暗主题自动重绘。
+- **Mermaid 图表**：语言设为 `mermaid` 时，采用与块级公式统一的 Typora 风格可预览源码块（`.np-mermaid-preview` 位于源码上方实时渲染，语法有效且失焦时自动折叠源码仅显示图表；点击或方向键移入自动展开编辑），图表主题由当前主题 JSON 的 `mermaidTheme` 字段控制并随主题切换自动重绘。
 - **代码块内编辑特性**：
   - 独立撤销/重做栈（不与外部正文历史混杂）。
   - `Tab` / `Shift+Tab` 按 4 空格缩进/反缩进；`Enter` 自动继承缩进并在 `{}`/`()`/`[]` 间自动展开三行。
@@ -128,6 +130,7 @@ const sum = (a: number, b: number) => a + b;
 - `Enter` 跳至下一行同列（末行按 `Enter` 新增行；若末行为空行则删除该空行并退出表格）；`Shift+Enter` 单元格内换行；`Ctrl+Enter` / `Esc` 退出表格到下方文本行。
 - 单元格内支持 `**加粗**`（失焦渲染，聚焦展开源码）。
 - 点击行列手柄支持单选、`Ctrl`/`Shift` 多选、拖拽重排顺序、右键插入/删除行列；支持直接粘贴 Excel/TSV 多行多列文本自动扩展表格。
+- 拖动列条之间的边界可调整相邻两列宽度（拖动末列右缘可调整整体宽度，双击边界恢复自动列宽）；仅在手动调整过列宽时，保存会在表格上方附带一行标准 Markdown 注释 `<!-- cols: w1,w2,... -->` 持久化列宽。
 
 ### 3.6 图片块（`@img`）与标注
 
@@ -179,7 +182,8 @@ const sum = (a: number, b: number) => a + b;
 - **多行纯文本粘贴**（`insertPlainTextAtCaret`）会自动识别并转换为对应块：
   - `>`~`>>>>>>` 标题，以及 **Markdown `#`~`######` 标题**（自动剥离行尾闭合 `#`）
   - `<`~`<<<<<<` 闭合块、`---` 分割线
-  - ```` ```[lang] ```` … ```` ``` ```` 代码块（保留前导 Tab）
+  - ```` ```[lang] ```` … ```` ``` ```` 代码块（支持前导 Tab、Markdown 列表下的前导空格缩进、多反引号围栏及语言行附加参数，闭合后自动将代码前导缩进归一化为 4 空格并剥离公共缩进）
+  - 粘贴入代码块的内容同样会自动将行首前导 `\t` 展开为 4 空格，并在行首多行粘贴时剥离公共缩进（行中单行粘贴保持原样）
   - `@table` … `@end` 表格与 Markdown 管道表格
   - `~~~` 波浪线围栏会被原样保留为普通文本，不解析内部标题/表格等语法。
 - **单行文本粘贴**：插入后若整行匹配 `>` 标题或 `$$...$$` 单行公式，会自动转换。

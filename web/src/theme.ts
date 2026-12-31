@@ -1,5 +1,5 @@
 import { rawBridge, parseBridgeJson } from './bridge.js';
-import { currentLang } from './i18n.js';
+import { i18n, t } from './i18n.js';
 import type { SetThemeResponse, ThemeDefinition, ThemeListResponse } from './types/bridge.js';
 
 let themes: ThemeDefinition[] = [];
@@ -20,11 +20,9 @@ export function getCurrentTheme(): ThemeDefinition | undefined {
 
 export function getThemeLabel(theme: ThemeDefinition | null | undefined): string {
   if (!theme) return '';
-  const lang = currentLang();
-  if (theme.labels && typeof theme.labels === 'object') {
-    if (theme.labels[lang]) return theme.labels[lang];
-    if (theme.labels['zh-CN']) return theme.labels['zh-CN'];
-    if (theme.labels.en) return theme.labels.en;
+  if (theme.id) {
+    const key = `theme.name.${theme.id}`;
+    if (i18n.hasString(key)) return t(key);
   }
   return theme.name || theme.id || '';
 }
@@ -36,13 +34,16 @@ export function applyThemeObject(theme: ThemeDefinition | null | undefined): voi
     root.style.colorScheme = theme.colorScheme;
     root.dataset.themeScheme = theme.colorScheme;
   }
+  const fallbackMermaidTheme = theme.colorScheme === 'dark' ? 'dark' : 'default';
+  root.dataset.mermaidTheme = theme.mermaidTheme || fallbackMermaidTheme;
   if (theme.id) {
     root.dataset.theme = theme.id;
     currentThemeId = theme.id;
   }
   const nextKeys = new Set<string>();
-  if (theme.colors && typeof theme.colors === 'object') {
-    for (const [key, value] of Object.entries(theme.colors)) {
+  const vars = theme.cssVars || theme.colors;
+  if (vars && typeof vars === 'object') {
+    for (const [key, value] of Object.entries(vars)) {
       if (key.startsWith('--') && typeof value === 'string') {
         root.style.setProperty(key, value);
         nextKeys.add(key);

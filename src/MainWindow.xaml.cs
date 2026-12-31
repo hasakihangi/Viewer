@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly TrayIcon _trayIcon;
     private readonly NoteTabBarController _tabBar;
     private readonly GlobalHotkey _quickNoteHotkey;
+    private readonly TaskbarMediaController _taskbarMedia;
 
     public MainWindow()
     {
@@ -40,17 +41,20 @@ public partial class MainWindow : Window
         _tabBar = new NoteTabBarController(this, Browser, TitleBarBorder, NoteTabsScroll, NoteTabsPanel, closeWhenEmpty: false);
         _trayIcon = new TrayIcon(this, RestoreFromTray, ExitApplication);
         _quickNoteHotkey = new GlobalHotkey(0x514E, QuickNoteWindow.Toggle);
+        _taskbarMedia = new TaskbarMediaController(this, OnTaskbarMediaAction);
         SourceInitialized += (_, _) => _quickNoteHotkey.Attach(this);
         SettingsStore.RestoreWindow(this);
         _sidebarSide = SettingsStore.ReadSidebarSide();
         _sidebarHidden = SettingsStore.ReadSidebarHidden();
         UpdateSidebarButtonState();
+        UpdateTopmostButtonState();
         ApplyThemeChrome(ThemeStore.GetCurrent());
         UpdateWindowChromeState();
-        ApplyAppIcon();
+        ApplyTaskbarAndIcon();
         RefreshLocalizedText();
         StateChanged += (_, _) => UpdateWindowChromeState();
         AppIcon.Changed += OnAppIconChanged;
+        TaskbarGrouping.Changed += OnTaskbarGroupingChanged;
         Localizer.Changed += OnLanguageChanged;
         ThemeStore.ThemeChanged += OnThemeChanged;
         if (Application.Current != null)
@@ -70,9 +74,11 @@ public partial class MainWindow : Window
             if (Application.Current != null)
                 Application.Current.SessionEnding -= OnSessionEnding;
             _quickNoteHotkey.Dispose();
+            _taskbarMedia.Dispose();
             QuickNoteWindow.Shutdown();
             _trayIcon.Dispose();
             AppIcon.Changed -= OnAppIconChanged;
+            TaskbarGrouping.Changed -= OnTaskbarGroupingChanged;
             Localizer.Changed -= OnLanguageChanged;
             ThemeStore.ThemeChanged -= OnThemeChanged;
             DictionaryService.Changed -= OnDictionariesChanged;
@@ -98,8 +104,11 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
-        Topmost = true;
-        Topmost = false;
+        if (!Topmost)
+        {
+            Topmost = true;
+            Topmost = false;
+        }
         Focus();
     }
 
@@ -111,30 +120,36 @@ public partial class MainWindow : Window
 
     private void UpdateSidebarButtonState()
     {
-        // Solid half on the right when sidebar is on the right (ScaleX = 1); flipped to left when sidebar is on the left (ScaleX = -1).
-        SidebarIconFlip.ScaleX = _sidebarSide == "right" ? 1 : -1;
+        var isRight = _sidebarSide == "right";
+        SidebarIconFill.HorizontalAlignment = isRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        SidebarIconFill.CornerRadius = isRight ? new CornerRadius(0, 2, 2, 0) : new CornerRadius(2, 0, 0, 2);
         SidebarIconFill.Opacity = _sidebarHidden ? 0.18 : 1.0;
-        var sideTip = Localizer.T(_sidebarSide == "right" ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
         var toggleTip = Localizer.T(_sidebarHidden ? "titlebar.sidebarShowHint" : "titlebar.sidebarHideHint");
-        SidebarSideButton.ToolTip = sideTip + "\n" + toggleTip;
+        var sideTip = Localizer.T(isRight ? "titlebar.sidebarRight" : "titlebar.sidebarLeft");
+        SidebarSideButton.ToolTip = toggleTip + "\n" + sideTip;
+    }
+
+    private void UpdateTopmostButtonState()
+    {
+        TopmostButton.Foreground = Topmost
+            ? (Brush)Resources["TitleBarAccentBrush"]
+            : (Brush)Resources["TitleBarFgBrush"];
+        TopmostButton.ToolTip = Localizer.T(Topmost ? "notepad.pinned" : "notepad.pinTitle");
     }
 
     private void ApplyThemeChrome(ThemeDefinition theme)
     {
         var tb = theme.TitleBar ?? new TitleBarTheme();
-        var bg = ParseBrush(tb.Background, "#FFFFFF");
-        var border = ParseBrush(tb.Border, "#E6E8EC");
-        var fg = ParseBrush(tb.Foreground, "#1C1D21");
-        var divider = ParseBrush(tb.Divider, "#D6DAE2");
-        var hover = ParseBrush(tb.Hover, "#0F000000");
-        var pressed = ParseBrush(tb.Pressed, "#1C000000");
+        var bg = ThemeStore.ParseBrush(tb.Background, "#FFFFFF");
+        var border = ThemeStore.ParseBrush(tb.Border, "#E6E8EC");
+        var fg = ThemeStore.ParseBrush(tb.Foreground, "#1C1D21");
+        var divider = ThemeStore.ParseBrush(tb.Divider, "#D6DAE2");
+        var hover = ThemeStore.ParseBrush(tb.Hover, "rgba(0, 0, 0, 0.06)");
+        var pressed = ThemeStore.ParseBrush(tb.Pressed, "rgba(0, 0, 0, 0.11)");
 
-        var pageBgHex = theme.Colors.TryGetValue("--bg", out var v) && !string.IsNullOrWhiteSpace(v) ? v : "#F4F5F7";
-        var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
-        var mutedHex = theme.Colors.TryGetValue("--muted", out var mv) && !string.IsNullOrWhiteSpace(mv) ? mv : "#6B707A";
-        var mutedBrush = ParseBrush(mutedHex, "#6B707A");
-        var accentHex = theme.Colors.TryGetValue("--accent", out var av) && !string.IsNullOrWhiteSpace(av) ? av : "#E23D3D";
-        var accentBrush = ParseBrush(accentHex, "#E23D3D");
+        var pageBg = ThemeStore.ParseBrush(theme.GetCssVar("--bg", "#F4F5F7"), "#F4F5F7");
+        var mutedBrush = ThemeStore.ParseBrush(theme.GetCssVar("--muted", "#6B707A"), "#6B707A");
+        var accentBrush = ThemeStore.ParseBrush(theme.GetCssVar("--accent", "#E23D3D"), "#E23D3D");
 
         TitleBarBorder.Background = bg;
         TitleBarBottomLine.Fill = border;
@@ -152,26 +167,8 @@ public partial class MainWindow : Window
             var c = pageBg.Color;
             Browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, c.R, c.G, c.B);
         }
+        UpdateTopmostButtonState();
         _tabBar.RenderNoteTabs();
-    }
-
-    private static SolidColorBrush ParseBrush(string? hex, string fallback)
-    {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(hex))
-            {
-                var color = (Color)ColorConverter.ConvertFromString(hex);
-                var brush = new SolidColorBrush(color);
-                brush.Freeze();
-                return brush;
-            }
-        }
-        catch { }
-        var fb = (Color)ColorConverter.ConvertFromString(fallback);
-        var fbBrush = new SolidColorBrush(fb);
-        fbBrush.Freeze();
-        return fbBrush;
     }
 
     private void OnThemeChanged(ThemeDefinition theme)
@@ -188,6 +185,18 @@ public partial class MainWindow : Window
 
     private void OnSidebarSideClick(object sender, RoutedEventArgs e)
     {
+        _sidebarHidden = !_sidebarHidden;
+        SettingsStore.SaveSidebarHidden(_sidebarHidden);
+        UpdateSidebarButtonState();
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "sidebarVisibilityChanged", hidden = _sidebarHidden }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    private void OnSidebarSideRightClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
         _sidebarSide = _sidebarSide == "right" ? "left" : "right";
         SettingsStore.SaveSidebarSide(_sidebarSide);
         UpdateSidebarButtonState();
@@ -197,16 +206,10 @@ public partial class MainWindow : Window
         Browser.CoreWebView2.PostWebMessageAsJson(json);
     }
 
-    private void OnSidebarSideRightClick(object sender, MouseButtonEventArgs e)
+    private void OnTopmostClick(object sender, RoutedEventArgs e)
     {
-        e.Handled = true;
-        _sidebarHidden = !_sidebarHidden;
-        SettingsStore.SaveSidebarHidden(_sidebarHidden);
-        UpdateSidebarButtonState();
-        if (Browser.CoreWebView2 == null)
-            return;
-        var json = JsonSerializer.Serialize(new { type = "sidebarVisibilityChanged", hidden = _sidebarHidden }, JsonOptions);
-        Browser.CoreWebView2.PostWebMessageAsJson(json);
+        Topmost = !Topmost;
+        UpdateTopmostButtonState();
     }
 
     private void UpdateWindowChromeState()
@@ -235,14 +238,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyAppIcon()
+    private void ApplyTaskbarAndIcon()
     {
-        AppIcon.ApplyTo(this);
+        TaskbarGrouping.ApplyTo(this, WindowTaskbarRole.Main);
+        AppIcon.ApplyTo(this, AppIconBadge.None);
+    }
+
+    private void OnTaskbarGroupingChanged()
+    {
+        Dispatcher.InvokeAsync(ApplyTaskbarAndIcon);
     }
 
     private void RefreshLocalizedText()
     {
         UpdateSidebarButtonState();
+        UpdateTopmostButtonState();
         SettingsButton.ToolTip = Localizer.T("titlebar.settings");
         MinimizeButton.ToolTip = Localizer.T("titlebar.minimize");
         MaximizeButton.ToolTip = Localizer.T(WindowState == WindowState.Maximized ? "titlebar.restore" : "titlebar.maximize");
@@ -250,13 +260,22 @@ public partial class MainWindow : Window
         RuntimeTitle.Text = Localizer.T("runtime.title");
         RuntimeLinkText.Text = Localizer.T("runtime.downloadLink");
         _tabBar.RenderNoteTabs();
+        _taskbarMedia.RefreshLocalizedText();
+    }
+
+    private void OnTaskbarMediaAction(string action)
+    {
+        if (Browser.CoreWebView2 == null)
+            return;
+        var json = JsonSerializer.Serialize(new { type = "taskbarMediaAction", action }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
     }
 
     private void OnAppIconChanged()
     {
         Dispatcher.InvokeAsync(() =>
         {
-            ApplyAppIcon();
+            ApplyTaskbarAndIcon();
             _trayIcon.UpdateIcon();
         });
     }
@@ -389,10 +408,67 @@ public partial class MainWindow : Window
 
         var uri = e.Uri;
         e.Cancel = true;
-        if (!TryDroppedDirectory(uri, out var directory))
+        if (TryDroppedDirectory(uri, out var directory))
+        {
+            _ = ImportNavigationDropAsync(directory);
             return;
+        }
+        if (TryDroppedMediaFile(uri, out var mediaFile, out var mediaKind))
+        {
+            _ = ImportNavigationMediaDropAsync(mediaFile, mediaKind);
+        }
+    }
 
-        _ = ImportNavigationDropAsync(directory);
+    private async Task ImportNavigationMediaDropAsync(string filePath, string mediaKind)
+    {
+        try
+        {
+            if (Environment.TickCount64 - _htmlDropTick < 1200)
+                return;
+
+            var raw = await Browser.ExecuteScriptAsync("window.__viewerPendingKind || ''");
+            var kind = ScriptString(raw);
+            if (kind != "media-file")
+                return;
+
+            await Dispatcher.InvokeAsync(() => PublishDroppedMediaFile(filePath, mediaKind));
+        }
+        catch
+        {
+            // The page went away before the drop could be checked.
+        }
+    }
+
+    private static bool TryDroppedMediaFile(string? uri, out string filePath, out string mediaKind)
+    {
+        filePath = "";
+        mediaKind = "";
+        if (string.IsNullOrEmpty(uri) || !uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        try
+        {
+            var path = new Uri(uri).LocalPath;
+            if (!File.Exists(path))
+                return false;
+            if (PathUtil.IsVideo(path))
+            {
+                filePath = Path.GetFullPath(path);
+                mediaKind = "video";
+                return true;
+            }
+            if (PathUtil.IsAudio(path))
+            {
+                filePath = Path.GetFullPath(path);
+                mediaKind = "audio";
+                return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task ImportNavigationDropAsync(string directory)
@@ -470,11 +546,39 @@ public partial class MainWindow : Window
         if (_tabBar.TryHandleWebMessage(message))
             return;
 
+        if (NativeContextMenu.TryHandleWebMessage(this, Browser, message))
+            return;
+
+        if (_taskbarMedia.TryHandleWebMessage(message))
+            return;
+
         if (!TryImportKind(message, out var kind))
             return;
 
         if (e.AdditionalObjects == null || e.AdditionalObjects.Count == 0)
             return;
+
+        if (kind == "media-file")
+        {
+            foreach (var obj in e.AdditionalObjects)
+            {
+                if (!TryObjectPath(obj, out var filePath) || !File.Exists(filePath))
+                    continue;
+                if (PathUtil.IsVideo(filePath))
+                {
+                    _htmlDropTick = Environment.TickCount64;
+                    PublishDroppedMediaFile(Path.GetFullPath(filePath), "video");
+                    return;
+                }
+                if (PathUtil.IsAudio(filePath))
+                {
+                    _htmlDropTick = Environment.TickCount64;
+                    PublishDroppedMediaFile(Path.GetFullPath(filePath), "audio");
+                    return;
+                }
+            }
+            return;
+        }
 
         var paths = new List<string>();
         foreach (var obj in e.AdditionalObjects)
@@ -523,7 +627,7 @@ public partial class MainWindow : Window
         if (root.TryGetProperty("kind", out var kindElement))
         {
             var value = kindElement.GetString();
-            if (value == "videos" || value == "songs" || value == "pictures" || value == "auto")
+            if (value == "videos" || value == "songs" || value == "pictures" || value == "auto" || value == "media-file")
                 kind = value;
         }
 
@@ -575,6 +679,15 @@ public partial class MainWindow : Window
             return;
 
         var json = JsonSerializer.Serialize(new { type = "foldersDropped", kind, paths = distinct }, JsonOptions);
+        Browser.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    private void PublishDroppedMediaFile(string path, string kind)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Browser.CoreWebView2 == null)
+            return;
+
+        var json = JsonSerializer.Serialize(new { type = "mediaFileDropped", kind, path }, JsonOptions);
         Browser.CoreWebView2.PostWebMessageAsJson(json);
     }
 

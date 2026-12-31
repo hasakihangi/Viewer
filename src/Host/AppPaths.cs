@@ -36,5 +36,7 @@ internal static class AppPaths
 
     public static string DictsDir => Path.Combine(LocalRoot, "dicts");
 
+    public static string NoteScrollStateFile => Path.Combine(LocalRoot, "note-scroll-state.json");
+
     public static string DefaultDictsDir => Path.Combine(AppContext.BaseDirectory, "default-dicts");
 }

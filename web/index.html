@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://i18n.local; img-src 'self' https://media.local https://i18n.local; media-src https://media.local; style-src 'self'; script-src 'self'; font-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://i18n.local; img-src 'self' https://media.local https://i18n.local; media-src https://media.local; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Viewer</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
@@ -45,8 +45,17 @@
             </div>
             <div id="notepadTree" class="notepad-tree"></div>
           </section>
+          <section class="side-section notepad-tag-section" id="notepadTagSection" aria-label="笔记标签" data-i18n-aria="notepad.tagsTitle">
+            <div class="side-label-row">
+              <span class="side-label" data-i18n="notepad.tagsTitle">笔记标签</span>
+              <button type="button" id="notepadAddTagBtn" class="side-add-btn" title="新建标签" aria-label="新建标签" data-i18n-title="sidebar.newTag" data-i18n-aria="sidebar.newTag">+</button>
+            </div>
+            <div id="notepadTagItems" class="np-tag-items"></div>
+          </section>
+          <div id="sideScrollCushion" aria-hidden="true"></div>
         </div>
       </aside>
+      <div id="sidebarSplitter" class="sidebar-splitter" aria-hidden="true"></div>
 
       <main class="main">
         <section class="view" id="viewPictures" hidden>
@@ -161,13 +170,6 @@
                   <button type="button" id="notepadLinkFolderBtn" class="primary-btn" data-i18n="notepad.linkBtn">选择笔记文件夹</button>
                 </div>
               </div>
-              <div id="notepadEmptyPick" class="notepad-setup" hidden>
-                <div class="notepad-setup-card">
-                  <h2 data-i18n="notepad.emptyTitle">还没有打开笔记</h2>
-                  <p data-i18n="notepad.emptyDesc">从左侧目录树选择一篇笔记，或新建一篇笔记开始记录。</p>
-                  <button type="button" id="notepadQuickCreateBtn" class="primary-btn" data-i18n="sidebar.newNote">新建笔记</button>
-                </div>
-              </div>
               <div class="scroll notepad-scroll" id="notepadScroll" hidden>
                 <div class="notepad-sheet">
                   <div id="notepadEditor" class="notepad-editor" contenteditable="true" spellcheck="false"></div>
@@ -175,6 +177,7 @@
                 </div>
               </div>
             </div>
+            <div id="notepadPaneSplitter" class="notepad-pane-splitter" hidden aria-hidden="true"></div>
             <div id="notepadSecondaryPane" class="notepad-pane notepad-pane-secondary" hidden>
               <header class="topbar notepad-topbar">
                 <div class="notepad-topbar-inner">
@@ -302,11 +305,19 @@
       <div class="progress-row">
         <div id="progress" class="progress" role="slider" aria-label="进度" data-i18n-aria="media.progressAria" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" tabindex="0">
           <div class="progress-track"><div id="progressPlayed" class="progress-played"></div></div>
+          <div id="progressTooltip" class="progress-tooltip" hidden></div>
         </div>
         <span id="bottomTime" class="bottom-time"></span>
       </div>
+      <div id="videoMiniPlaylist" class="video-mini-playlist" role="dialog" aria-label="当前文件夹播放列表" data-i18n-aria="media.folderPlaylistAria" hidden>
+        <div class="video-mini-playlist-head">
+          <span id="videoMiniPlaylistFolder" class="video-mini-playlist-folder"></span>
+          <span id="videoMiniPlaylistCount" class="video-mini-playlist-count"></span>
+        </div>
+        <div id="videoMiniPlaylistList" class="video-mini-playlist-list"></div>
+      </div>
       <div id="bottomLyrics" class="bottom-lyrics">
-        <div class="bottom-lyrics-text">
+        <div id="bottomLyricsText" class="bottom-lyrics-text">
           <div id="bottomLyricsMain" class="bottom-lyrics-main"></div>
           <div id="bottomLyricsSub" class="bottom-lyrics-sub" hidden></div>
         </div>
@@ -388,21 +399,6 @@
   </div>
   <div id="dictMenu" class="image-menu dict-menu" hidden></div>
   <div id="subMenu" class="image-menu sub-menu" hidden></div>
-  <div id="notepadTreeMenu" class="image-menu" hidden>
-    <button type="button" id="npMenuPopout" data-i18n="notepad.menuPopout">在新窗口打开</button>
-    <button type="button" id="npMenuPin" data-i18n="notepad.menuPin">置顶</button>
-    <button type="button" id="npMenuNewLinkedNote" hidden data-i18n="notepad.menuNewLinkedNote">新建链接笔记</button>
-    <button type="button" id="npMenuUnlink" hidden data-i18n="notepad.menuUnlink">解除链接</button>
-    <button type="button" id="npMenuNewNote" data-i18n="sidebar.newNote">新建笔记</button>
-    <button type="button" id="npMenuCopyToNewNote" data-i18n="notepad.menuCopyToNewNote">从剪贴板新建笔记</button>
-    <button type="button" id="npMenuQuickNoteFolder" hidden data-i18n="notepad.menuQuickNoteFolder">快速笔记文件夹…</button>
-    <button type="button" id="npMenuNewFolder" data-i18n="sidebar.newFolder">新建文件夹</button>
-    <button type="button" id="npMenuNewAlbum" data-i18n="sidebar.newAlbum">新建相册</button>
-    <button type="button" id="npMenuCopyPath" data-i18n="notepad.menuCopyPath">复制路径</button>
-    <button type="button" id="npMenuReveal" data-i18n="notepad.menuReveal">在资源管理器打开</button>
-    <button type="button" id="npMenuRename" data-i18n="sidebar.rename">重命名</button>
-    <button type="button" id="npMenuDelete" class="danger" data-i18n="pictures.menuDelete">删除</button>
-  </div>
   <div id="inputModal" class="modal-backdrop" hidden>
     <form id="inputModalForm" class="modal-card">
       <h2 id="inputModalTitle" class="modal-title"></h2>
@@ -423,6 +419,18 @@
           <label class="settings-radio"><input type="radio" name="viewerLang" value="zh-CN"><span>中文</span></label>
           <label class="settings-radio"><input type="radio" name="viewerLang" value="en"><span>English</span></label>
           <label class="settings-radio"><input type="radio" name="viewerLang" value="ja"><span>日本語</span></label>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-label" data-i18n="settings.autoStart">开机启动</div>
+        <div class="settings-lang-group">
+          <label class="settings-radio"><input type="checkbox" id="settingsAutoStart"><span data-i18n="settings.autoStartHint">登录 Windows 时自动启动 Viewer</span></label>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-label" data-i18n="settings.separateTaskbar">独立任务栏图标</div>
+        <div class="settings-lang-group">
+          <label class="settings-radio"><input type="checkbox" id="settingsSeparateTaskbar"><span data-i18n="settings.separateTaskbarHint">在任务栏中分开显示主窗口和独立笔记窗口，并添加角标标识</span></label>
         </div>
       </div>
       <div class="settings-section">

@@ -132,24 +132,15 @@
                                 Style="{StaticResource TitleBarActionButtonStyle}"
                                 Click="OnSidebarSideClick"
                                 MouseRightButtonUp="OnSidebarSideRightClick">
-                            <Grid Width="15" Height="12" RenderTransformOrigin="0.5,0.5">
-                                <Grid.RenderTransform>
-                                    <ScaleTransform x:Name="SidebarIconFlip" ScaleX="-1" ScaleY="1" />
-                                </Grid.RenderTransform>
+                            <Grid Width="15" Height="12" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                <Border x:Name="SidebarIconFill"
+                                        Width="6"
+                                        HorizontalAlignment="Left"
+                                        CornerRadius="2,0,0,2"
+                                        Background="{DynamicResource TitleBarFgBrush}" />
                                 <Border BorderBrush="{DynamicResource TitleBarFgBrush}"
                                         BorderThickness="1.25"
-                                        CornerRadius="2"
-                                        SnapsToDevicePixels="True">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="6" />
-                                        </Grid.ColumnDefinitions>
-                                        <Rectangle x:Name="SidebarIconFill"
-                                                   Grid.Column="1"
-                                                   Fill="{DynamicResource TitleBarFgBrush}" />
-                                    </Grid>
-                                </Border>
+                                        CornerRadius="2" />
                             </Grid>
                         </Button>
                         <Border x:Name="TitleBarDivider"
@@ -184,11 +175,12 @@
                                   VerticalAlignment="Stretch">
                         <StackPanel x:Name="NoteTabsPanel"
                                     Orientation="Horizontal"
+                                    Margin="2,0,2,0"
                                     VerticalAlignment="Bottom" />
                     </ScrollViewer>
                 </DockPanel>
             </Grid>
         </Border>
-        <wv2:WebView2 x:Name="Browser" Grid.Row="1" Visibility="Hidden" />
+        <wv2:WebView2 x:Name="Browser" Grid.Row="1" />
     </Grid>
 </Window>

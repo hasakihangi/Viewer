@@ -180,3 +180,81 @@ export function computeVideoReadingLayout({
     stage
   };
 }
+
+export interface VideoStageLayoutInput {
+  stageW: number;
+  stageH: number;
+  videoW: number;
+  videoH: number;
+  subBelow: boolean;
+  reserveBelow: number;
+  cueH: number;
+  gap?: number;
+  bottomMargin?: number;
+}
+
+export interface VideoStageLayoutResult {
+  frameTop: number;
+  frameH: number;
+  vidBottom: number;
+  cueTop: number;
+}
+
+/**
+ * Unified vertical layout solver for normal video playback (default & subtitles-below modes).
+ *
+ * When stage height leaves enough room below the vertically centered video for the subtitle
+ * band, both modes produce identical geometry: video centered in the full stage and subtitles
+ * hugging directly below the video's bottom edge.
+ *
+ * When height is tighter:
+ * - Default mode (`subBelow = false`): video stays full-size centered; cue clamps to stage bottom.
+ * - Subtitles-below mode (`subBelow = true`): video shifts upward (and scales down only if
+ *   `stageH - reserveBelow` is smaller than the natural fitted video height), keeping a stable
+ *   non-overlapping subtitle band below the video.
+ */
+export function computeVideoStageLayout({
+  stageW,
+  stageH,
+  videoW,
+  videoH,
+  subBelow,
+  reserveBelow,
+  cueH,
+  gap = 4,
+  bottomMargin = 14
+}: VideoStageLayoutInput): VideoStageLayoutResult {
+  const safeW = Math.max(0, Number.isFinite(stageW) ? stageW : 0);
+  const safeH = Math.max(0, Number.isFinite(stageH) ? stageH : 0);
+  const naturalFitH = (videoW > 0 && videoH > 0)
+    ? Math.min(safeH, safeW * (videoH / videoW))
+    : safeH;
+
+  let frameTop = 0;
+  let frameH = safeH;
+  let vidBottom: number;
+
+  if (subBelow && reserveBelow > 0) {
+    const maxVideoH = Math.max(0, safeH - reserveBelow);
+    const renderedH = Math.min(naturalFitH, maxVideoH);
+    const centeredTop = (safeH - renderedH) / 2;
+    const maxTop = maxVideoH - renderedH;
+    frameTop = Math.max(0, Math.min(centeredTop, maxTop));
+    frameH = renderedH;
+    vidBottom = frameTop + renderedH;
+  } else {
+    vidBottom = (safeH + naturalFitH) / 2;
+  }
+
+  let cueTop = vidBottom + gap;
+  if (cueH > 0 && cueTop + cueH + bottomMargin > safeH) {
+    cueTop = Math.max(bottomMargin, safeH - cueH - bottomMargin);
+  }
+
+  return {
+    frameTop: Math.round(frameTop),
+    frameH: Math.round(frameH),
+    vidBottom: Math.round(vidBottom),
+    cueTop: Math.round(cueTop)
+  };
+}

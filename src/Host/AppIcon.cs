@@ -9,6 +9,13 @@ using System.Windows.Media.Imaging;
 
 namespace Viewer.Host;
 
+internal enum AppIconBadge
+{
+    None,
+    Main,
+    Notepad
+}
+
 internal static class AppIcon
 {
     private const int WmSetIcon = 0x0080;
@@ -150,9 +157,10 @@ internal static class AppIcon
         }
     }
 
-    public static void ApplyTo(Window window)
+    public static void ApplyTo(Window window, AppIconBadge badge = AppIconBadge.None)
     {
         var holder = HandlesByWindow.GetOrCreateValue(window);
+        holder.Badge = badge;
         if (!holder.Hooked)
         {
             holder.Hooked = true;
@@ -160,13 +168,128 @@ internal static class AppIcon
             window.Closed += (_, _) => holder.DisposeIcons();
         }
 
-        var custom = LoadCustom();
-        window.Icon = custom;
+        if (badge == AppIconBadge.None)
+        {
+            window.Icon = LoadCustom();
+            ApplyWin32Icons(window, holder);
+            return;
+        }
+
+        var pngBytes = BuildBadgedPngBytes(badge);
+        if (pngBytes != null)
+        {
+            window.Icon = LoadImageFromBytes(pngBytes);
+            ApplyWin32IconBytes(window, holder, pngBytes);
+            return;
+        }
+
+        window.Icon = LoadCustom();
         ApplyWin32Icons(window, holder);
+    }
+
+    private static ImageSource? LoadImageFromBytes(byte[] bytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(bytes, writable: false);
+            var img = new BitmapImage();
+            img.BeginInit();
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.StreamSource = ms;
+            img.EndInit();
+            img.Freeze();
+            return img;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static byte[]? BuildBadgedPngBytes(AppIconBadge badge)
+    {
+        try
+        {
+            var baseImg = LoadCustom() ?? DefaultImage;
+            if (baseImg == null)
+                return null;
+
+            const int size = 256;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawImage(baseImg, new Rect(0, 0, size, size));
+
+                // Clean, understated corner badge for Notepad at 24px/32px taskbar sizes.
+                const double badgeSize = 104;
+                const double margin = 4;
+                var bx = size - badgeSize - margin;
+                var by = size - badgeSize - margin;
+                var rect = new Rect(bx, by, badgeSize, badgeSize);
+                const double radius = 25;
+
+                var fillBrush = new SolidColorBrush(Color.FromRgb(54, 58, 66)); // Calm neutral slate
+                fillBrush.Freeze();
+
+                var ringPen = new Pen(Brushes.White, 6);
+                ringPen.Freeze();
+                var whiteBrush = Brushes.White;
+
+                dc.DrawRoundedRectangle(fillBrush, ringPen, rect, radius, radius);
+
+                if (badge == AppIconBadge.Notepad)
+                {
+                    // Three minimalist document lines inside the badge.
+                    const double lineH = 10;
+                    const double lineR = 5;
+                    var lx = bx + 24;
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(lx, by + 26, 56, lineH), lineR, lineR);
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(lx, by + 47, 56, lineH), lineR, lineR);
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(lx, by + 68, 36, lineH), lineR, lineR);
+                }
+                else
+                {
+                    // Minimal 2x2 grid glyph if ever used.
+                    const double cell = 19;
+                    const double gap = 8;
+                    const double cr = 5;
+                    var gx = bx + (badgeSize - (cell * 2 + gap)) / 2;
+                    var gy = by + (badgeSize - (cell * 2 + gap)) / 2;
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(gx, gy, cell, cell), cr, cr);
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(gx + cell + gap, gy, cell, cell), cr, cr);
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(gx, gy + cell + gap, cell, cell), cr, cr);
+                    dc.DrawRoundedRectangle(whiteBrush, null, new Rect(gx + cell + gap, gy + cell + gap, cell, cell), cr, cr);
+                }
+            }
+
+            var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            return ms.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static void ApplyWin32Icons(Window window, WindowIconHandles holder)
     {
+        if (holder.Badge != AppIconBadge.None)
+        {
+            var badgedBytes = BuildBadgedPngBytes(holder.Badge);
+            if (badgedBytes != null)
+            {
+                ApplyWin32IconBytes(window, holder, badgedBytes);
+                return;
+            }
+        }
+
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
             return;
@@ -182,6 +305,22 @@ internal static class AppIcon
         try
         {
             var pngBytes = File.ReadAllBytes(AppPaths.AppIconFile);
+            ApplyWin32IconBytes(window, holder, pngBytes);
+        }
+        catch
+        {
+            // Keep WPF window.Icon as fallback.
+        }
+    }
+
+    private static void ApplyWin32IconBytes(Window window, WindowIconHandles holder, byte[] pngBytes)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        try
+        {
             var hSmall = CreateIconFromResourceEx(pngBytes, (uint)pngBytes.Length, true, 0x00030000, 32, 32, 0);
             var hBig = CreateIconFromResourceEx(pngBytes, (uint)pngBytes.Length, true, 0x00030000, 256, 256, 0);
             if (hBig == IntPtr.Zero)
@@ -423,6 +562,7 @@ internal static class AppIcon
     private sealed class WindowIconHandles
     {
         public bool Hooked { get; set; }
+        public AppIconBadge Badge { get; set; }
         private IntPtr _small;
         private IntPtr _big;
 

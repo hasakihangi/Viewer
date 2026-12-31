@@ -33,6 +33,7 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 
 export const ui = {
   app: byId('app'),
+  sidebarSplitter: byId('sidebarSplitter'),
   sideScroll: byId('sideScroll'),
   navPictures: byId<HTMLButtonElement>('navPictures'),
   navSongs: byId<HTMLButtonElement>('navSongs'),
@@ -50,20 +51,9 @@ export const ui = {
   notepadChangeRootBtn: byId<HTMLButtonElement>('notepadChangeRootBtn'),
   notepadTreeTitle: byId('notepadTreeTitle'),
   notepadTree: byId('notepadTree'),
-  notepadTreeMenu: byId('notepadTreeMenu'),
-  npMenuPopout: byId<HTMLButtonElement>('npMenuPopout'),
-  npMenuPin: byId<HTMLButtonElement>('npMenuPin'),
-  npMenuNewLinkedNote: byId<HTMLButtonElement>('npMenuNewLinkedNote'),
-  npMenuUnlink: byId<HTMLButtonElement>('npMenuUnlink'),
-  npMenuNewNote: byId<HTMLButtonElement>('npMenuNewNote'),
-  npMenuCopyToNewNote: byId<HTMLButtonElement>('npMenuCopyToNewNote'),
-  npMenuQuickNoteFolder: byId<HTMLButtonElement>('npMenuQuickNoteFolder'),
-  npMenuNewFolder: byId<HTMLButtonElement>('npMenuNewFolder'),
-  npMenuNewAlbum: byId<HTMLButtonElement>('npMenuNewAlbum'),
-  npMenuCopyPath: byId<HTMLButtonElement>('npMenuCopyPath'),
-  npMenuReveal: byId<HTMLButtonElement>('npMenuReveal'),
-  npMenuRename: byId<HTMLButtonElement>('npMenuRename'),
-  npMenuDelete: byId<HTMLButtonElement>('npMenuDelete'),
+  notepadTagSection: byId('notepadTagSection'),
+  notepadAddTagBtn: byId<HTMLButtonElement>('notepadAddTagBtn'),
+  notepadTagItems: byId('notepadTagItems'),
   viewPictures: byId('viewPictures'),
   upButton: byId<HTMLButtonElement>('upButton'),
   pickPicturesFolder: byId<HTMLButtonElement>('pickPicturesFolder'),
@@ -159,10 +149,15 @@ export const ui = {
   stopBtn: byId<HTMLButtonElement>('stopBtn'),
   sentenceRepeatBtn: byId<HTMLButtonElement>('sentenceRepeatBtn'),
   bottomLyrics: byId('bottomLyrics'),
+  bottomLyricsText: byId('bottomLyricsText'),
   bottomLyricsPlayBtn: byId<HTMLButtonElement>('bottomLyricsPlayBtn'),
   bottomLyricsNextBtn: byId<HTMLButtonElement>('bottomLyricsNextBtn'),
   bottomLyricsMain: byId('bottomLyricsMain'),
   bottomLyricsSub: byId('bottomLyricsSub'),
+  videoMiniPlaylist: byId('videoMiniPlaylist'),
+  videoMiniPlaylistFolder: byId('videoMiniPlaylistFolder'),
+  videoMiniPlaylistCount: byId('videoMiniPlaylistCount'),
+  videoMiniPlaylistList: byId('videoMiniPlaylistList'),
   bottomLyricsVolume: byId('bottomLyricsVolume'),
   bottomLyricsVolumePopover: byId('bottomLyricsVolumePopover'),
   bottomLyricsVolumeTrack: byId('bottomLyricsVolumeTrack'),
@@ -175,6 +170,7 @@ export const ui = {
   bottomLyricsCoverPh: byId('bottomLyricsCoverPh'),
   progress: byId('progress'),
   progressPlayed: byId('progressPlayed'),
+  progressTooltip: byId('progressTooltip'),
   prevBtn: byId<HTMLButtonElement>('prevBtn'),
   subBtn: byId<HTMLButtonElement>('subBtn'),
   subMenu: byId('subMenu'),
@@ -209,6 +205,7 @@ export const ui = {
   viewNotepad: byId('viewNotepad'),
   notepadPanes: byId('notepadPanes'),
   notepadPrimaryPane: byId('notepadPrimaryPane'),
+  notepadPaneSplitter: byId('notepadPaneSplitter'),
   notepadSecondaryPane: byId('notepadSecondaryPane'),
   notepadTitle: byId<HTMLInputElement>('notepadTitle'),
   notepadStatus: byId('notepadStatus'),
@@ -217,8 +214,6 @@ export const ui = {
   notepadUnlinkBtn: byId<HTMLButtonElement>('notepadUnlinkBtn'),
   notepadSetup: byId('notepadSetup'),
   notepadLinkFolderBtn: byId<HTMLButtonElement>('notepadLinkFolderBtn'),
-  notepadEmptyPick: byId('notepadEmptyPick'),
-  notepadQuickCreateBtn: byId<HTMLButtonElement>('notepadQuickCreateBtn'),
   notepadScroll: byId('notepadScroll'),
   notepadEditor: byId('notepadEditor'),
   notepadTail: byId('notepadTail'),
@@ -267,6 +262,8 @@ export const state: AppState = {
   videoSubtitleBelow: false,
   sidebarSide: 'left',
   sidebarHidden: false,
+  sidebarWidth: 220,
+  notepadSplitRatio: 0.5,
   defaultImageScale: 1,
   debugMode: false,
   contextMenuLayouts: {},
@@ -483,7 +480,9 @@ export function payload(): Record<string, unknown> {
     return {
       quickNoteFolder: state.quickNoteFolder,
       notepadExpandedFolders: state.notepadExpandedFolders,
-      notepadPinnedNotes: state.notepadPinnedNotes
+      notepadPinnedNotes: state.notepadPinnedNotes,
+      sidebarWidth: state.sidebarWidth,
+      notepadSplitRatio: state.notepadSplitRatio
     };
   }
   return {
@@ -509,6 +508,8 @@ export function payload(): Record<string, unknown> {
     contextMenuLayouts: state.contextMenuLayouts,
     sidebarSide: state.sidebarSide,
     sidebarHidden: state.sidebarHidden,
+    sidebarWidth: state.sidebarWidth,
+    notepadSplitRatio: state.notepadSplitRatio,
     defaultImageScale: state.defaultImageScale,
     imageListStates: state.imageListStates,
     mediaPlaylists: state.mediaPlaylists.map((list) => ({
@@ -623,6 +624,18 @@ export function applySettings(settings: Record<string, unknown>): void {
     ? (initialWindowSidebarSide === 'right' ? 'right' : (settings.sidebarSide === 'right' ? 'right' : 'left'))
     : (settings.sidebarSide === 'right' ? 'right' : 'left');
   state.sidebarHidden = isNotepadWindow ? initialWindowSidebarHidden : settings.sidebarHidden === true;
+  const rawSidebarW = typeof settings.sidebarWidth === 'number' && Number.isFinite(settings.sidebarWidth)
+    ? Math.round(settings.sidebarWidth)
+    : 220;
+  state.sidebarWidth = Math.min(520, Math.max(160, rawSidebarW));
+  const rawSplitRatio = typeof settings.notepadSplitRatio === 'number' && Number.isFinite(settings.notepadSplitRatio)
+    ? settings.notepadSplitRatio
+    : 0.5;
+  state.notepadSplitRatio = Math.min(0.8, Math.max(0.2, Math.round(rawSplitRatio * 10000) / 10000));
+  document.documentElement.style.setProperty('--sidebar-w', `${state.sidebarWidth}px`);
+  if (ui.notepadPanes) {
+    ui.notepadPanes.style.setProperty('--notepad-split-ratio', String(state.notepadSplitRatio));
+  }
   const rawScale = typeof settings.defaultImageScale === 'number' && Number.isFinite(settings.defaultImageScale)
     ? Math.round(settings.defaultImageScale * 10) / 10
     : 1;

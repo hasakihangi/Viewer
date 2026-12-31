@@ -13,7 +13,8 @@ import {
   loadCover, loadLyrics, renderLyricsMeta, renderLyrics, renderSubtitleReader,
   updateActiveLyric, updateTranslationToggle, resolveLyricsBackground, renderCover, dismissWordCard,
   saveReaderScrollState, stopSentenceRepeat, syncSentenceRepeatOnSeek, syncSentenceRepeatUi,
-  isSentenceRepeatActive, isSentenceRepeatHolding, pauseSentenceRepeatByUser, resumeSentenceRepeatByUser
+  isSentenceRepeatActive, isSentenceRepeatHolding, pauseSentenceRepeatByUser, resumeSentenceRepeatByUser,
+  updateBottomLyrics
 } from './lyrics.js';
 import { computeVideoReadingLayout } from './video-layout.js';
 import {
@@ -21,12 +22,16 @@ import {
   loadSubtitles,
   clearCueLine,
   positionCueLine,
-  syncVideoSubtitleBelowLayout,
   updateCue,
   hideSubMenu,
   bindSubtitleEvents
 } from './media/subtitles.js';
 import { bindVideoStageInteractions } from './media/video-stage.js';
+import {
+  buildMediaTree,
+  renderMediaTreeHtml,
+  type IndexedMediaTrack
+} from './media/tree.js';
 import type { MediaTrackMeta } from './types/bridge.js';
 import type {
   AppHooks,
@@ -40,21 +45,7 @@ import type {
 export { positionCueLine, updateCue, hideSubMenu };
 
 type PlaylistKind = 'audio' | 'video' | 'image';
-type IndexedMediaTrack = MediaTrackMeta & { _treeIndex?: number };
 type TrackList = IndexedMediaTrack[] & { metaToken?: symbol | null };
-
-interface MediaTreeNode {
-  name: string;
-  relPath: string;
-  folders: Map<string, MediaTreeNode>;
-  tracks: IndexedMediaTrack[];
-  totalCount: number;
-}
-
-interface MediaTreeResult {
-  root: MediaTreeNode;
-  orderedTracks: IndexedMediaTrack[];
-}
 
 interface MediaScanResult {
   ok?: boolean;
@@ -121,97 +112,6 @@ const PLAY_MODE_ICONS: Record<PlayMode, string> = {
   shuffle: iconSvg('shuffle', 17),
   single: iconSvg('repeat-one', 17)
 };
-
-const MEDIA_TREE_CHEVRON_SVG = iconSvg('chevron-down-sm', { size: 12, className: 'media-tree-chevron' });
-
-function naturalCompare(a: string | null | undefined, b: string | null | undefined): number {
-  return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
-}
-
-function buildMediaTree(tracks: IndexedMediaTrack[]): MediaTreeResult | null {
-  if (!Array.isArray(tracks) || tracks.length === 0) return null;
-  if (!tracks.some((tr) => tr && tr.relativeDir)) return null;
-
-  const root: MediaTreeNode = { name: '', relPath: '', folders: new Map(), tracks: [], totalCount: 0 };
-  for (const track of tracks) {
-    const dir = String(track.relativeDir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    let node = root;
-    if (dir) {
-      let acc = '';
-      for (const seg of dir.split('/').filter(Boolean)) {
-        acc = acc ? (acc + '/' + seg) : seg;
-        let next = node.folders.get(seg);
-        if (!next) {
-          next = { name: seg, relPath: acc, folders: new Map(), tracks: [], totalCount: 0 };
-          node.folders.set(seg, next);
-        }
-        node = next;
-      }
-    }
-    node.tracks.push(track);
-  }
-
-  const orderedTracks: IndexedMediaTrack[] = [];
-  const collect = (node: MediaTreeNode): void => {
-    const subFolders = [...node.folders.values()].sort((a, b) => naturalCompare(a.name, b.name));
-    for (const sub of subFolders) {
-      collect(sub);
-    }
-    for (const tr of node.tracks) {
-      tr._treeIndex = orderedTracks.length;
-      orderedTracks.push(tr);
-    }
-  };
-  collect(root);
-
-  const countTracks = (node: MediaTreeNode): number => {
-    let total = node.tracks.length;
-    for (const sub of node.folders.values()) total += countTracks(sub);
-    node.totalCount = total;
-    return total;
-  };
-  countTracks(root);
-
-  return { root, orderedTracks };
-}
-
-function renderMediaTreeHtml(
-  tree: MediaTreeResult,
-  kind: 'audio' | 'video',
-  folderRootKey: string,
-  playing: MediaTrackMeta | null,
-  here: boolean
-): string {
-  const isVideo = kind === 'video';
-  const renderNode = (node: MediaTreeNode, depth: number): string => {
-    let html = '';
-    const subFolders = [...node.folders.values()].sort((a, b) => naturalCompare(a.name, b.name));
-    for (const sub of subFolders) {
-      const key = `${kind}:${folderRootKey}|${sub.relPath}`;
-      const collapsed = collapsedMediaFolders.has(key);
-      const d = Math.min(10, depth);
-      html += `<button type="button" class="media-tree-folder${collapsed ? ' collapsed' : ''}" data-depth="${d}" data-media-folder="${esc(key)}">`;
-      html += `${MEDIA_TREE_CHEVRON_SVG}`;
-      html += `<span class="media-tree-folder-head"><span class="media-tree-folder-name">${esc(sub.name)}</span><span class="media-tree-folder-count">· ${sub.totalCount}</span></span>`;
-      html += '</button>';
-      html += `<div class="media-tree-children"${collapsed ? ' hidden' : ''}>`;
-      html += renderNode(sub, depth + 1);
-      html += '</div>';
-    }
-    for (const track of node.tracks) {
-      const index = track._treeIndex ?? 0;
-      const current = !!(here && playing && samePath(playing.path, track.path));
-      const d = Math.min(10, depth);
-      if (isVideo) {
-        html += `<button type="button" class="track video-track track-row tree-item${current ? ' current' : ''}" data-depth="${d}" data-video-track="${index}"><span class="idx">${index + 1}</span><span class="title"><span class="title-line"><span class="name">${esc(track.title || '')}</span></span></span><span class="time">${formatDuration(track.durationMs)}</span></button>`;
-      } else {
-        html += `<button type="button" class="track track-row tree-item${current ? ' current' : ''}" data-depth="${d}" data-track="${index}"><span class="idx">${index + 1}</span><span class="title">${esc(track.title || '')}</span><span class="artist">${esc(track.artist || '')}</span><span class="time">${formatDuration(track.durationMs)}</span></button>`;
-      }
-    }
-    return html;
-  };
-  return renderNode(tree.root, 0);
-}
 
 export function resetSongsBrowse(): void {
   listingToken += 1;
@@ -331,7 +231,7 @@ function renderTrackRows(): void {
   const here = state.queue.kind === 'audio' && samePath(state.queue.folderPath, state.openFolder);
   const tree = buildMediaTree(state.listingTracks as IndexedMediaTrack[]);
   if (tree) {
-    ui.trackRows.innerHTML = renderMediaTreeHtml(tree, 'audio', state.listingFolder || state.openFolder || '', playing, here);
+    ui.trackRows.innerHTML = renderMediaTreeHtml(tree, 'audio', state.listingFolder || state.openFolder || '', playing, here, collapsedMediaFolders);
     return;
   }
   ui.trackRows.innerHTML = state.listingTracks.map((track, index) => {
@@ -600,7 +500,7 @@ function renderVideoRows(): void {
   const here = state.queue.kind === 'video' && samePath(state.queue.folderPath, state.videoOpenFolder);
   const tree = buildMediaTree(state.videoTracks as IndexedMediaTrack[]);
   if (tree) {
-    ui.videoRows.innerHTML = renderMediaTreeHtml(tree, 'video', state.videoListingFolder || state.videoOpenFolder || '', playing, here);
+    ui.videoRows.innerHTML = renderMediaTreeHtml(tree, 'video', state.videoListingFolder || state.videoOpenFolder || '', playing, here, collapsedMediaFolders);
     return;
   }
   ui.videoRows.innerHTML = state.videoTracks.map((track, index) => {
@@ -636,6 +536,9 @@ async function fillVideoMeta(tracks: TrackList): Promise<void> {
       if (state.queue.kind === 'video' && samePath(currentTrack()?.path, track.path)) {
         shownTime = '';
         updateTimeLabel(true);
+      }
+      if (ui.videoMiniPlaylist && !ui.videoMiniPlaylist.hidden) {
+        renderVideoMiniPlaylist(false);
       }
     }
   }
@@ -944,6 +847,9 @@ function playAt(index: number, fromUser: boolean): void {
   }
   renderTransport();
   renderPlaying();
+  if (ui.videoMiniPlaylist && !ui.videoMiniPlaylist.hidden) {
+    renderVideoMiniPlaylist(false);
+  }
   if (state.view === 'lyrics') renderStage();
   else placeScreen();
   scheduleSave();
@@ -1096,8 +1002,9 @@ function onEnded(): void {
     return;
   }
   if (state.queue.standalone) {
-    state.userPaused = true;
-    renderTransport();
+    state.userPaused = false;
+    media.currentTime = 0;
+    media.play().catch(() => {});
     return;
   }
   go(1);
@@ -1131,6 +1038,8 @@ function stopPlayback(): void {
   clearCueLine();
   hideSubMenu();
   hideNowMenu();
+  hideVideoMiniPlaylist();
+  hideProgressTooltip();
   renderTransport();
   renderPlaying();
   void resolveLyricsBackground();
@@ -1208,6 +1117,9 @@ function noteVideoDuration(): void {
     const time = row && row.querySelector('.time');
     if (time) time.textContent = formatDuration(track.durationMs);
   }
+  if (ui.videoMiniPlaylist && !ui.videoMiniPlaylist.hidden) {
+    renderVideoMiniPlaylist(false);
+  }
 }
 
 export function updateVideoReadingLayout(): void {
@@ -1243,7 +1155,6 @@ export function placeScreen(): void {
   ui.videoStage.hidden = !open;
   ui.viewLyrics.classList.toggle('showing-video', open);
   ui.viewLyrics.classList.toggle('subtitle-reading', reading);
-  syncVideoSubtitleBelowLayout();
   if (open) {
     if (screen.parentElement !== ui.videoFrame) ui.videoFrame.appendChild(screen);
     screen.classList.remove('parked');
@@ -1493,6 +1404,111 @@ export function renderTransport(): void {
   renderCover();
   shownTime = '';
   updateTimeLabel(true);
+  updateBottomLyrics(true);
+}
+
+function parentDir(path: string | null | undefined): string {
+  if (!path) return '';
+  return String(path).replace(/[\\/][^\\/]+$/, '');
+}
+
+function getCurrentVideoFolderItems(): { folder: string; items: Array<{ track: MediaTrackMeta; queueIndex: number }> } | null {
+  const active = currentTrack();
+  if (!active || state.queue.kind !== 'video' || state.queue.standalone) return null;
+  const folder = parentDir(active.path);
+  if (!folder) return null;
+  const items: Array<{ track: MediaTrackMeta; queueIndex: number }> = [];
+  for (let i = 0; i < state.queue.tracks.length; i += 1) {
+    const track = state.queue.tracks[i];
+    if (track && samePath(parentDir(track.path), folder)) {
+      items.push({ track, queueIndex: i });
+    }
+  }
+  return { folder, items };
+}
+
+export function hideVideoMiniPlaylist(): void {
+  if (ui.videoMiniPlaylist) ui.videoMiniPlaylist.hidden = true;
+  if (ui.bottomLyricsText) ui.bottomLyricsText.classList.remove('is-open');
+}
+
+function renderVideoMiniPlaylist(scrollToCurrent: boolean): void {
+  if (!ui.videoMiniPlaylist || ui.videoMiniPlaylist.hidden) return;
+  if (state.view !== 'lyrics' || state.queue.kind !== 'video' || state.queue.standalone) {
+    hideVideoMiniPlaylist();
+    return;
+  }
+  const active = currentTrack();
+  const data = getCurrentVideoFolderItems();
+  if (!active || !data || data.items.length === 0) {
+    hideVideoMiniPlaylist();
+    return;
+  }
+  const { folder, items } = data;
+  let activePos = 0;
+  for (let i = 0; i < items.length; i += 1) {
+    if (samePath(items[i].track.path, active.path)) {
+      activePos = i + 1;
+      break;
+    }
+  }
+  if (ui.videoMiniPlaylistFolder) ui.videoMiniPlaylistFolder.textContent = baseName(folder);
+  if (ui.videoMiniPlaylistCount) {
+    ui.videoMiniPlaylistCount.textContent = activePos > 0
+      ? `${activePos} / ${items.length}`
+      : String(items.length);
+  }
+  if (ui.videoMiniPlaylistList) {
+    ui.videoMiniPlaylistList.innerHTML = items.map(({ track, queueIndex }, idx) => {
+      const current = samePath(track.path, active.path);
+      const title = track.title || fileTitle(track.path);
+      return `<button type="button" class="video-mini-item${current ? ' current' : ''}" data-mini-queue-index="${queueIndex}"><span class="video-mini-idx">${idx + 1}</span><span class="video-mini-title">${esc(title)}</span><span class="video-mini-time">${formatDuration(track.durationMs)}</span></button>`;
+    }).join('');
+    if (scrollToCurrent) {
+      const curEl = ui.videoMiniPlaylistList.querySelector<HTMLElement>('.video-mini-item.current');
+      curEl?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+}
+
+function toggleVideoMiniPlaylist(): void {
+  if (!ui.videoMiniPlaylist) return;
+  if (state.view !== 'lyrics' || state.queue.kind !== 'video' || state.queue.standalone || !currentTrack()) return;
+  if (!ui.videoMiniPlaylist.hidden) {
+    hideVideoMiniPlaylist();
+    return;
+  }
+  hooks.hideAllMenus();
+  ui.videoMiniPlaylist.hidden = false;
+  ui.bottomLyricsText?.classList.add('is-open');
+  renderVideoMiniPlaylist(true);
+}
+
+function hideProgressTooltip(): void {
+  if (ui.progressTooltip) ui.progressTooltip.hidden = true;
+}
+
+function updateProgressTooltip(clientX: number): void {
+  const tip = ui.progressTooltip;
+  if (!tip) return;
+  const media = activeMedia();
+  const duration = media.duration;
+  if (!currentTrack() || !Number.isFinite(duration) || duration <= 0) {
+    tip.hidden = true;
+    return;
+  }
+  const rect = ui.progress.getBoundingClientRect();
+  if (rect.width <= 0) {
+    tip.hidden = true;
+    return;
+  }
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  tip.textContent = formatClock(ratio * duration);
+  tip.hidden = false;
+  const half = tip.offsetWidth / 2;
+  const rawX = ratio * rect.width;
+  const clampedX = Math.max(half + 4, Math.min(rect.width - half - 4, rawX));
+  tip.style.left = clampedX + 'px';
 }
 
 export function seekAt(clientX: number): void {
@@ -1574,7 +1590,7 @@ export function bindMediaEvents(): void {
       positionCueLine();
       updateVideoReadingLayout();
     });
-    ro.observe(ui.videoFrame);
+    ro.observe(ui.videoStage);
     ro.observe(ui.viewLyrics);
   }
   window.addEventListener('resize', () => {
@@ -1610,10 +1626,36 @@ export function bindMediaEvents(): void {
 
   ui.bottomLyricsPlayBtn?.addEventListener('click', togglePlay);
   ui.bottomLyricsNextBtn?.addEventListener('click', () => go(1));
+  ui.bottomLyricsText?.addEventListener('click', (event) => {
+    if (state.view !== 'lyrics' || state.queue.kind !== 'video' || state.queue.standalone || !currentTrack()) return;
+    event.stopPropagation();
+    toggleVideoMiniPlaylist();
+  });
+  ui.bottomLyricsText?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (state.view !== 'lyrics' || state.queue.kind !== 'video' || state.queue.standalone || !currentTrack()) return;
+    event.preventDefault();
+    toggleVideoMiniPlaylist();
+  });
+  ui.videoMiniPlaylistList?.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const item = target?.closest<HTMLElement>('[data-mini-queue-index]');
+    if (!item) return;
+    const queueIndex = Number(item.dataset.miniQueueIndex);
+    hideVideoMiniPlaylist();
+    if (!Number.isInteger(queueIndex) || queueIndex < 0 || queueIndex >= state.queue.tracks.length) return;
+    if (queueIndex === state.queue.index) {
+      if (state.userPaused) togglePlay();
+      return;
+    }
+    stopSentenceRepeat();
+    consecutiveErrors = 0;
+    playAt(queueIndex, true);
+  });
   ui.bottomLyrics?.addEventListener('dblclick', (event) => {
     if (!currentTrack()) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target && target.closest('button, input, .bottom-lyrics-controls, .bottom-lyrics-volume')) return;
+    if (target && target.closest('button, input, .bottom-lyrics-controls, .bottom-lyrics-volume, .video-info-trigger, #videoMiniPlaylist')) return;
     hooks.toggleStage();
   });
 
@@ -1870,11 +1912,25 @@ export function bindMediaEvents(): void {
     seeking = true;
     ui.progress.setPointerCapture(event.pointerId);
     seekAt(event.clientX);
+    updateProgressTooltip(event.clientX);
+  });
+  ui.progress.addEventListener('pointerenter', (event) => {
+    updateProgressTooltip(event.clientX);
   });
   ui.progress.addEventListener('pointermove', (event) => {
     if (seeking) seekAt(event.clientX);
+    updateProgressTooltip(event.clientX);
   });
-  const endSeek = (): void => { seeking = false; };
+  ui.progress.addEventListener('pointerleave', () => {
+    if (!seeking) hideProgressTooltip();
+  });
+  const endSeek = (event: PointerEvent): void => {
+    seeking = false;
+    const rect = ui.progress.getBoundingClientRect();
+    const inside = event.clientX >= rect.left && event.clientX <= rect.right
+      && event.clientY >= rect.top && event.clientY <= rect.bottom;
+    if (!inside) hideProgressTooltip();
+  };
   ui.progress.addEventListener('pointerup', endSeek);
   ui.progress.addEventListener('pointercancel', endSeek);
 

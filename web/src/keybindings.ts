@@ -31,6 +31,7 @@ export type KeybindingAction =
   | 'notepadUndo'
   | 'notepadRedo'
   | 'notepadSelectAll'
+  | 'notepadSelectAllDocument'
   | 'notepadCopy'
   | 'notepadCut'
   | 'notepadIndent'
@@ -125,6 +126,7 @@ export const SHORTCUT_REGISTRY: readonly ShortcutSpec[] = [
   { id: 'notepadUndo', scope: 'notepad', labelKey: 'kb.act.notepadUndo', defaultKeys: ['Ctrl+Z'] },
   { id: 'notepadRedo', scope: 'notepad', labelKey: 'kb.act.notepadRedo', defaultKeys: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
   { id: 'notepadSelectAll', scope: 'notepad', labelKey: 'kb.act.notepadSelectAll', defaultKeys: ['Ctrl+A'] },
+  { id: 'notepadSelectAllDocument', scope: 'notepad', labelKey: 'kb.act.notepadSelectAllDocument', defaultKeys: ['Ctrl+Shift+A'] },
   { id: 'notepadCopy', scope: 'notepad', labelKey: 'kb.act.notepadCopy', defaultKeys: ['Ctrl+C'] },
   { id: 'notepadCut', scope: 'notepad', labelKey: 'kb.act.notepadCut', defaultKeys: ['Ctrl+X'] },
   { id: 'notepadIndent', scope: 'notepad', labelKey: 'kb.act.notepadIndent', defaultKeys: ['Tab'] },

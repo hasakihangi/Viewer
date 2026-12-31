@@ -25,7 +25,7 @@
 
 ## 扩展方式
 
-- **主题**：在 `config/themes/` 或 `%APPDATA%\Viewer\themes\` 新增 JSON。
+- **主题**：在 `config/themes/` 或 `%APPDATA%\Viewer\themes\` 新增 JSON（可通过顶层 `mermaidTheme` 指定 Mermaid 内置主题：`default` / `dark` / `forest` / `neutral` / `base`，缺省按 `colorScheme` 回退）。
 - **快捷键**：在 `config/keybindings.json` 或 `%APPDATA%\Viewer\keybindings.json` 配置，见 [docs/keybindings.md](keybindings.md)。
 - **多语言**：编辑 `config/i18n/strings.csv`（`id,zh-CN,en,ja`）。
 - **词典**：将 Yomitan `.zip` 或 JMdict `.json.zip` 放入 `default-dicts/`（首次启动自动导入，也可在词典管理面板导入、移除或恢复默认词典）。

@@ -21,8 +21,8 @@
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="modules\dict\csharp\Dict.Core.csproj" />
-    <ProjectReference Include="modules\i18n\csharp\I18n.Core.csproj" />
+    <ProjectReference Include="modules\dict\cs\Dict.Core.csproj" />
+    <ProjectReference Include="modules\i18n\cs\I18n.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <I18nTsInputs Include="modules\i18n\ts\src\**\*.ts;modules\i18n\ts\tsconfig.json" />

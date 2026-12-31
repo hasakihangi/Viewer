@@ -372,9 +372,8 @@ public partial class QuickNoteWindow : Window
     private void ApplyThemeChrome(ThemeDefinition theme)
     {
         var tb = theme.TitleBar ?? new TitleBarTheme();
-        var border = ParseBrush(tb.Border, "#D6DAE2");
-        var pageBgHex = theme.Colors.TryGetValue("--bg", out var v) && !string.IsNullOrWhiteSpace(v) ? v : "#F4F5F7";
-        var pageBg = ParseBrush(pageBgHex, "#F4F5F7");
+        var border = ThemeStore.ParseBrush(tb.Border, "#D6DAE2");
+        var pageBg = ThemeStore.ParseBrush(theme.GetCssVar("--bg", "#F4F5F7"), "#F4F5F7");
 
         OuterBorder.BorderBrush = border;
         OuterBorder.Background = pageBg;
@@ -385,25 +384,6 @@ public partial class QuickNoteWindow : Window
             var c = pageBg.Color;
             Browser.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, c.R, c.G, c.B);
         }
-    }
-
-    private static SolidColorBrush ParseBrush(string? hex, string fallback)
-    {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(hex))
-            {
-                var color = (Color)ColorConverter.ConvertFromString(hex);
-                var brush = new SolidColorBrush(color);
-                brush.Freeze();
-                return brush;
-            }
-        }
-        catch { }
-        var fb = (Color)ColorConverter.ConvertFromString(fallback);
-        var fbBrush = new SolidColorBrush(fb);
-        fbBrush.Freeze();
-        return fbBrush;
     }
 
     private void OnThemeChanged(ThemeDefinition theme)

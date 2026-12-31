@@ -12,8 +12,9 @@ import type {
 import type { CodeBlockOptions, CodeInputElement } from './code-block.js';
 import type { TableBlockOptions } from './table-block.js';
 import {
-  CODE_OPEN_REGEX,
-  CODE_CLOSE_REGEX,
+  matchPasteCodeFenceOpen,
+  isPasteCodeFenceClose,
+  normalizePastedCode,
   TABLE_OPEN_REGEX,
   TABLE_CLOSE_REGEX,
   DIVIDER_LINE_REGEX,
@@ -27,6 +28,8 @@ import {
   isMdTableRowLine,
   isMdTableSeparatorLine,
   extractTableRowsFromElement,
+  extractTableColWidthsFromElement,
+  parseTableColsComment,
   stripLeadingTabs,
   cleanText,
   readBlobAsDataUrl,
@@ -142,7 +145,8 @@ export function extractSelectionBlocks(fragment: DocumentFragment): NoteBlock[] 
         type: 'table',
         rows: extractTableRowsFromElement(el),
         tabLevel: Number(el.dataset.tabLevel) || 0,
-        syntax: el.dataset.syntax === 'md' ? 'md' : 'at'
+        syntax: el.dataset.syntax === 'md' ? 'md' : 'at',
+        colWidths: extractTableColWidthsFromElement(el)
       });
       return;
     }
@@ -249,7 +253,12 @@ export function extractSelectionPayload(fragment: DocumentFragment): NotepadMixe
     if (el.dataset.type === 'table' || el.classList.contains('np-table-block')) {
       if (pieces.length > 0 && !pieces[pieces.length - 1].endsWith('\n')) pieces.push('\n');
       const syntax = el.dataset.syntax === 'md' ? 'md' : 'at';
-      pieces.push(serializeTableBlock(extractTableRowsFromElement(el), Number(el.dataset.tabLevel) || 0, syntax) + '\n');
+      pieces.push(serializeTableBlock(
+        extractTableRowsFromElement(el),
+        Number(el.dataset.tabLevel) || 0,
+        syntax,
+        extractTableColWidthsFromElement(el)
+      ) + '\n');
       return;
     }
 
@@ -474,6 +483,7 @@ export function createClipboardTools({
 
     let inPasteCode = false;
     let pasteCodeTabs = 0;
+    let pasteCodeFenceLen = 3;
     let pasteCodeLang = '';
     let pasteCodeOpenRaw = '';
     let pasteCodeLines: string[] = [];
@@ -481,6 +491,13 @@ export function createClipboardTools({
     let pasteTableTabs = 0;
     let pasteTableOpenRaw = '';
     let pasteTableLines: string[] = [];
+    let pasteTableColWidths: number[] | undefined;
+    let pendingPasteColsComment: { tabLevel: number; colWidths: number[]; rawLine: string } | null = null;
+    const flushPendingPasteCols = (): void => {
+      if (!pendingPasteColsComment) return;
+      emitBlock(createTextBlock(pendingPasteColsComment.rawLine, true));
+      pendingPasteColsComment = null;
+    };
 
     for (let i = 0; i < allLines.length; i++) {
       const lineText = allLines[i];
@@ -493,11 +510,13 @@ export function createClipboardTools({
       }
 
       if (inPasteCode) {
-        if (CODE_CLOSE_REGEX.test(lineText)) {
-          const codeText = pasteCodeLines.map((cl) => stripLeadingTabs(cl, pasteCodeTabs)).join('\n');
+        if (isPasteCodeFenceClose(lineText, pasteCodeFenceLen)) {
+          const rawCodeText = pasteCodeLines.map((cl) => stripLeadingTabs(cl, pasteCodeTabs)).join('\n');
+          const codeText = normalizePastedCode(rawCodeText, { dedent: true });
           emitBlock(createCodeBlock(codeText, { tabLevel: pasteCodeTabs, lang: pasteCodeLang }));
           inPasteCode = false;
           pasteCodeTabs = 0;
+          pasteCodeFenceLen = 3;
           pasteCodeLang = '';
           pasteCodeOpenRaw = '';
           pasteCodeLines = [];
@@ -523,22 +542,36 @@ export function createClipboardTools({
 
       if (inPasteTable) {
         if (TABLE_CLOSE_REGEX.test(lineText)) {
-          emitBlock(createTableBlock(parseTableLines(pasteTableLines, pasteTableTabs), { tabLevel: pasteTableTabs, syntax: 'at' }));
+          emitBlock(createTableBlock(parseTableLines(pasteTableLines, pasteTableTabs), {
+            tabLevel: pasteTableTabs,
+            syntax: 'at',
+            colWidths: pasteTableColWidths
+          }));
           inPasteTable = false;
           pasteTableTabs = 0;
           pasteTableOpenRaw = '';
           pasteTableLines = [];
+          pasteTableColWidths = undefined;
           continue;
         }
         pasteTableLines.push(lineText);
         continue;
       }
 
-      const codeOpen = lineText.match(CODE_OPEN_REGEX);
+      const pasteColsComment = parseTableColsComment(lineText);
+      if (pasteColsComment) {
+        flushPendingPasteCols();
+        pendingPasteColsComment = { ...pasteColsComment, rawLine: lineText };
+        continue;
+      }
+
+      const codeOpen = matchPasteCodeFenceOpen(lineText);
       if (codeOpen) {
+        flushPendingPasteCols();
         inPasteCode = true;
-        pasteCodeTabs = codeOpen[1].length;
-        pasteCodeLang = codeOpen[2] || '';
+        pasteCodeTabs = codeOpen.tabLevel;
+        pasteCodeFenceLen = codeOpen.fenceLen;
+        pasteCodeLang = codeOpen.lang;
         pasteCodeOpenRaw = lineText;
         pasteCodeLines = [];
         continue;
@@ -546,6 +579,7 @@ export function createClipboardTools({
 
       const tildeOpen = lineText.match(tildeFenceOpenRegex);
       if (tildeOpen) {
+        flushPendingPasteCols();
         inTildeFence = true;
         tildeFenceLen = tildeOpen[1].length;
         emitBlock(createTextBlock(lineText, false));
@@ -558,6 +592,13 @@ export function createClipboardTools({
         pasteTableTabs = tableOpen[1].length;
         pasteTableOpenRaw = lineText;
         pasteTableLines = [];
+        if (pendingPasteColsComment && pendingPasteColsComment.tabLevel === pasteTableTabs) {
+          pasteTableColWidths = pendingPasteColsComment.colWidths;
+          pendingPasteColsComment = null;
+        } else {
+          flushPendingPasteCols();
+          pasteTableColWidths = undefined;
+        }
         continue;
       }
 
@@ -579,11 +620,24 @@ export function createClipboardTools({
             bodyLines.push(allLines[nextIdx]);
             nextIdx++;
           }
-          emitBlock(createTableBlock(parseMdTableLines(lineText, bodyLines, mdTabs), { tabLevel: mdTabs, syntax: 'md' }));
+          let mdColWidths: number[] | undefined;
+          if (pendingPasteColsComment && pendingPasteColsComment.tabLevel === mdTabs) {
+            mdColWidths = pendingPasteColsComment.colWidths;
+            pendingPasteColsComment = null;
+          } else {
+            flushPendingPasteCols();
+          }
+          emitBlock(createTableBlock(parseMdTableLines(lineText, bodyLines, mdTabs), {
+            tabLevel: mdTabs,
+            syntax: 'md',
+            colWidths: mdColWidths
+          }));
           i = nextIdx - 1;
           continue;
         }
       }
+
+      flushPendingPasteCols();
 
       const headingMatch = lineText.match(/^(>{1,6}) (.*)$/);
       const mdHeadingMatch = !headingMatch ? lineText.match(MD_HEADING_LINE_REGEX) : null;
@@ -611,6 +665,7 @@ export function createClipboardTools({
       emitBlock(createTextBlock(pasteTableOpenRaw, false));
       for (const tl of pasteTableLines) emitBlock(createTextBlock(tl, false));
     }
+    flushPendingPasteCols();
 
     ensureStructure();
     const finalTarget = cursorTarget || block;
@@ -638,7 +693,7 @@ export function createClipboardTools({
     if (b.type === 'divider') return createDividerBlock();
     if (b.type === 'math') return createMathBlock(b.text || '');
     if (b.type === 'code') return createCodeBlock(b.text || '', { tabLevel: b.tabLevel || 0, lang: b.lang || '' });
-    if (b.type === 'table') return createTableBlock(b.rows || [], { tabLevel: b.tabLevel || 0, syntax: b.syntax === 'md' ? 'md' : 'at' });
+    if (b.type === 'table') return createTableBlock(b.rows || [], { tabLevel: b.tabLevel || 0, syntax: b.syntax === 'md' ? 'md' : 'at', colWidths: b.colWidths });
     return createTextBlock(b.text || '', true);
   }
 
@@ -813,7 +868,7 @@ export function createClipboardTools({
       } else if (block.type === 'code') {
         lines.push(serializeCodeFence(block.text || '', block.tabLevel || 0, block.lang || ''));
       } else if (block.type === 'table') {
-        lines.push(serializeTableBlock(block.rows || [], block.tabLevel || 0, block.syntax === 'md' ? 'md' : 'at'));
+        lines.push(serializeTableBlock(block.rows || [], block.tabLevel || 0, block.syntax === 'md' ? 'md' : 'at', block.colWidths));
       } else {
         lines.push(block.text || '');
       }

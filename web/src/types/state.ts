@@ -94,6 +94,8 @@ export interface AppState {
   videoSubtitleBelow: boolean;
   sidebarSide: SidebarSide;
   sidebarHidden: boolean;
+  sidebarWidth: number;
+  notepadSplitRatio: number;
   defaultImageScale: number;
   debugMode: boolean;
   contextMenuLayouts: Record<string, string[]>;

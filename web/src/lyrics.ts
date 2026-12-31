@@ -3,7 +3,7 @@ import { iconSvg } from './icons.js';
 import { showContextMenu, hideContextMenu } from './modal.js';
 import {
   bridge, ui, audio, screen, state, coverCache, hooks, windowId,
-  activeMedia, currentTrack, samePath, esc, mediaUrl, formatLyricStamp, formatPreciseTime, saveNow
+  activeMedia, currentTrack, fileTitle, baseName, samePath, esc, mediaUrl, formatLyricStamp, formatPreciseTime, saveNow
 } from './state.js';
 import { createNotepadController } from './notepad/editor.js';
 import type { MediaTrackMeta, SubtitleCue } from './types/bridge.js';
@@ -192,6 +192,29 @@ let lyricsNoteOpen = false;
 let lyricsNoteLoadedPath = '';
 
 let shownDebugClock = '';
+let lastTaskbarMediaJson = '';
+
+function syncTaskbarMediaState(): void {
+  if (windowId !== 'main') return;
+  const webview = window.chrome?.webview;
+  if (!webview?.postMessage) return;
+  const track = currentTrack();
+  const active = !!track;
+  const kind = active ? (state.queue.kind === 'video' ? 'video' : 'audio') : 'none';
+  const playing = active && !state.userPaused;
+  const canStep = active && !state.queue.standalone && state.queue.tracks.length > 1;
+  const payload = {
+    type: 'mediaTaskbarState',
+    active,
+    kind,
+    playing,
+    canStep
+  };
+  const serialized = JSON.stringify(payload);
+  if (serialized === lastTaskbarMediaJson) return;
+  lastTaskbarMediaJson = serialized;
+  webview.postMessage(payload);
+}
 
 function getTrackFolder(trackPath: string | null | undefined): string {
   if (!trackPath) return '';
@@ -881,6 +904,7 @@ export function paintLyricsBackground(): void {
 }
 
 export function renderCover(): void {
+  syncTaskbarMediaState();
   if (!state.coverPath) {
     if (ui.bottomLyricsCoverImg) {
       ui.bottomLyricsCoverImg.hidden = true;
@@ -935,8 +959,25 @@ export function updateBottomLyrics(force = false): void {
     muted = true;
   } else if (state.queue.kind === 'video') {
     if (state.view === 'lyrics') {
-      mainText = '';
-      subText = '';
+      mainText = track.title || fileTitle(track.path);
+      const folder = getTrackFolder(track.path);
+      const folderName = baseName(folder);
+      if (!state.queue.standalone && folder) {
+        let folderCount = 0;
+        let folderPos = 0;
+        for (const item of state.queue.tracks) {
+          if (samePath(getTrackFolder(item.path), folder)) {
+            folderCount += 1;
+            if (samePath(item.path, track.path)) folderPos = folderCount;
+          }
+        }
+        const parts: string[] = [];
+        if (folderName) parts.push(folderName);
+        if (folderCount > 0 && folderPos > 0) parts.push(`${folderPos} / ${folderCount}`);
+        subText = parts.join(' · ');
+      } else {
+        subText = folderName;
+      }
       muted = false;
     } else {
       const cues = state.activeCues || [];
@@ -1018,7 +1059,8 @@ export function updateBottomLyrics(force = false): void {
     }
   }
 
-  const key = (muted ? '1|' : '0|') + mainText + '\n' + subText;
+  const isVideoTrigger = !!track && state.queue.kind === 'video' && state.view === 'lyrics' && !state.queue.standalone;
+  const key = (muted ? '1|' : '0|') + (isVideoTrigger ? '1|' : '0|') + mainText + '\n' + subText;
   if (!force && key === lastBottomLyricKey) return;
   lastBottomLyricKey = key;
 
@@ -1026,6 +1068,18 @@ export function updateBottomLyrics(force = false): void {
   ui.bottomLyricsMain.classList.toggle('muted', muted);
   ui.bottomLyricsSub.textContent = subText;
   ui.bottomLyricsSub.hidden = !subText;
+  if (ui.bottomLyricsText) {
+    ui.bottomLyricsText.classList.toggle('video-info-trigger', isVideoTrigger);
+    if (isVideoTrigger) {
+      ui.bottomLyricsText.title = t('media.folderPlaylistTip');
+      ui.bottomLyricsText.setAttribute('role', 'button');
+      ui.bottomLyricsText.setAttribute('tabindex', '0');
+    } else {
+      ui.bottomLyricsText.removeAttribute('title');
+      ui.bottomLyricsText.removeAttribute('role');
+      ui.bottomLyricsText.removeAttribute('tabindex');
+    }
+  }
 }
 
 export function bindLyricsEvents(): void {

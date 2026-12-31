@@ -1597,9 +1597,9 @@
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-family);
-  font-size: var(--editor-font-size, 15px);
-  line-height: var(--editor-line-height, 1.7);
-  letter-spacing: var(--editor-letter-spacing, 0.01em);
+  font-size: var(--editor-font-size);
+  line-height: var(--editor-line-height);
+  letter-spacing: var(--editor-letter-spacing);
 }
 
 .theme-kv-list {

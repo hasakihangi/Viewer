@@ -9,10 +9,7 @@ import {
 } from '../modal.js';
 import type { ContextMenuItem } from '../modal.js';
 import { applyContextMenuLayout } from '../context-menus.js';
-import {
-  hasActiveSubtitles,
-  syncVideoSubtitleBelowLayout
-} from '../media/subtitles.js';
+import { hasActiveSubtitles } from '../media/subtitles.js';
 import {
   formatMeaningHtml,
   getConfigFieldsForDict,
@@ -241,8 +238,10 @@ export function scheduleLyricLookup(): void {
 function buildDictMenuItems(): ContextMenuItem[] {
   const itemsById: Record<string, ContextMenuItem | null> = {};
   const isVideo = state.queue.kind === 'video';
+  const isAudio = state.queue.kind === 'audio';
   const isVideoNormal = isVideo && !state.subtitleReading;
-  const videoFolder = isVideo ? (state.queue.folderPath || state.videoFolder || '') : '';
+  const videoFolder = isVideo && !state.queue.standalone ? (state.queue.folderPath || state.videoFolder || '') : '';
+  const audioFolder = isAudio && !state.queue.standalone ? (state.queue.folderPath || state.audioFolder || '') : '';
 
   if (currentTrack()) {
     const label = ctx.hasLyricsNote() ? t('lyrics.openNote') : t('lyrics.addNote');
@@ -264,6 +263,15 @@ function buildDictMenuItems(): ContextMenuItem[] {
         if (folder) void hooks.openListTab?.('video', folder);
       }
     };
+  } else if (isAudio && audioFolder) {
+    itemsById.openVideoPlaylist = {
+      type: 'action',
+      label: t('lyrics.openAudioPlaylist'),
+      onSelect: () => {
+        const folder = state.queue.folderPath || state.audioFolder || '';
+        if (folder) void hooks.openListTab?.('audio', folder);
+      }
+    };
   }
   if (isVideoNormal) {
     if (hasActiveSubtitles()) {
@@ -273,7 +281,6 @@ function buildDictMenuItems(): ContextMenuItem[] {
         checked: !!state.videoSubtitleBelow,
         onSelect: () => {
           state.videoSubtitleBelow = !state.videoSubtitleBelow;
-          syncVideoSubtitleBelowLayout();
           hooks.positionCueLine?.();
           void saveNow();
         }

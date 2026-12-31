@@ -161,12 +161,19 @@ export interface SpeechVoicesResponse {
 export interface ThemeDefinition {
   id: string;
   name?: string;
-  labels?: Record<string, string>;
   colorScheme?: 'dark' | 'light';
+  mermaidTheme?: string;
   isUser?: boolean;
   sourcePath?: string;
+  sections?: Record<string, Record<string, string>>;
+  cssVars?: Record<string, string>;
   colors?: Record<string, string>;
   titleBar?: Record<string, string>;
+}
+
+export interface AutoStartResponse {
+  ok?: boolean;
+  enabled?: boolean;
 }
 
 export interface ThemeListResponse {
@@ -276,6 +283,10 @@ export interface HostBridgeRaw {
   // Settings, I18n, Theme, Icon, Keybindings
   loadSettings(): Promise<string>;
   saveSettings(json: string): Promise<string>;
+  getAutoStart(): Promise<string>;
+  setAutoStart(enabled: boolean): Promise<string>;
+  getSeparateNotepadTaskbar(): Promise<string>;
+  setSeparateNotepadTaskbar(enabled: boolean): Promise<string>;
   getStrings(): Promise<string>;
   getI18nPack(): Promise<string>;
   setLanguage(lang: string): Promise<string>;
@@ -306,6 +317,14 @@ export interface HostBridgeRaw {
   notepadMoveItem(rootDir: string, sourcePath: string, destFolderPath: string): Promise<string>;
   notepadDeleteItem(rootDir: string, targetPath: string): Promise<string>;
   notepadGetLinks(rootDir: string): Promise<string>;
+  notepadGetTags(rootDir: string): Promise<string>;
+  notepadCreateTag(rootDir: string, name: string, color: string): Promise<string>;
+  notepadUpdateTag(rootDir: string, oldName: string, newName: string, color: string): Promise<string>;
+  notepadDeleteTag(rootDir: string, name: string): Promise<string>;
+  notepadSetNoteTags(rootDir: string, notePathsJson: string, tagName: string, add: boolean): Promise<string>;
+  notepadFilterByTags(rootDir: string, tagNamesJson: string): Promise<string>;
+  notepadLoadScrollState(): Promise<string>;
+  notepadSaveScrollState(payloadJson: string): Promise<string>;
   notepadLinkNotes(rootDir: string, leftNotePath: string, rightNotePath: string): Promise<string>;
   notepadUnlinkNote(rootDir: string, notePath: string): Promise<string>;
   notepadClearNote(rootDir: string, notePath: string): Promise<string>;

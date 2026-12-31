@@ -5,7 +5,12 @@ import type {
   NotepadBlockElement
 } from '../types/notepad.js';
 import type { CodeInputElement } from './code-block.js';
-import { cleanText, extractBlockText, extractTableRowsFromElement } from './utils.js';
+import {
+  cleanText,
+  extractBlockText,
+  extractTableColWidthsFromElement,
+  extractTableRowsFromElement
+} from './utils.js';
 
 const HISTORY_GROUP_DELAY = 500;
 const HISTORY_MAX_DEPTH = 150;
@@ -136,7 +141,8 @@ export function createHistoryManager({
           type: 'table',
           rows: extractTableRowsFromElement(el),
           tabLevel: Number(el.dataset.tabLevel) || 0,
-          syntax: el.dataset.syntax === 'md' ? 'md' : 'at'
+          syntax: el.dataset.syntax === 'md' ? 'md' : 'at',
+          colWidths: extractTableColWidthsFromElement(el)
         });
       } else {
         blocks.push({

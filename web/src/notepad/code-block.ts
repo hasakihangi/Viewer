@@ -1,7 +1,18 @@
 import { t } from '../i18n.js';
 import { matchesKeybinding } from '../keybindings.js';
-import { CODE_INDENT, CODE_PAIRS, CODE_BRACKET_CLOSERS, cleanText } from './utils.js';
+import {
+  CODE_INDENT,
+  CODE_PAIRS,
+  CODE_BRACKET_CLOSERS,
+  cleanText,
+  normalizePastedCode
+} from './utils.js';
 import { isMermaidLang, renderMermaidDiagram, registerMermaidThemeListener } from './mermaid.js';
+import {
+  createPreviewBlockController,
+  isCaretOnFirstLine,
+  isCaretOnLastLine
+} from './preview-block.js';
 
 export type CodeSelectionDirection = 'forward' | 'backward' | 'none';
 
@@ -32,6 +43,8 @@ export interface CodeBlockToolsDeps {
   clearImageSelection: () => void;
   clearCloseSelection: () => void;
   updateIndentGuides: () => void;
+  selectCodeBlockElement: (block: HTMLDivElement) => void;
+  selectEntireNote: () => void;
 }
 
 export interface CodeBlockTools {
@@ -49,6 +62,300 @@ interface CodeSelectionOffsets {
   start: number;
   end: number;
   direction: CodeSelectionDirection;
+}
+
+interface CodeInputModel {
+  readValue: () => string;
+  renderInputLines: (val: unknown) => void;
+  updateInputLineIndents: () => void;
+  normalizeInputDom: () => boolean;
+  getSelectionOffsets: () => CodeSelectionOffsets;
+  setSelectionRange: (selStart: number, selEnd?: number, dir?: CodeSelectionDirection) => void;
+}
+
+interface CodeUndoHistory {
+  recordBeforeInput: () => void;
+  recordInputChange: (val: string, isTrusted: boolean) => void;
+  recordCompositionEnd: (val: string) => void;
+}
+
+function attachCodeInputModel(textarea: CodeInputElement): CodeInputModel {
+  const getLineEls = (): HTMLElement[] =>
+    Array.from(textarea.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('np-code-line')
+    );
+
+  const readLineText = (lineEl: HTMLElement | null | undefined): string => {
+    const raw = lineEl ? (lineEl.textContent || '') : '';
+    return raw.replace(/\r/g, '');
+  };
+
+  const readValue = (): string => {
+    const lines = getLineEls();
+    if (lines.length === 0) return cleanText(textarea.textContent || '');
+    return lines.map(readLineText).join('\n');
+  };
+
+  const updateInputLineIndents = (): void => {
+    for (const lineEl of getLineEls()) {
+      const ci = leadingIndentCols(readLineText(lineEl));
+      lineEl.dataset.ci = String(ci);
+      if (ci > 0) lineEl.style.setProperty('--ci', String(ci));
+      else lineEl.style.removeProperty('--ci');
+    }
+  };
+
+  const renderInputLines = (val: unknown): void => {
+    const cleaned = cleanText(val);
+    const rawLines = cleaned.split('\n');
+    const frag = document.createDocumentFragment();
+    for (const lineText of rawLines) {
+      const lineDiv = document.createElement('div');
+      lineDiv.className = 'np-code-line';
+      const ci = leadingIndentCols(lineText);
+      lineDiv.dataset.ci = String(ci);
+      if (ci > 0) lineDiv.style.setProperty('--ci', String(ci));
+      if (lineText === '') lineDiv.appendChild(document.createElement('br'));
+      else lineDiv.textContent = lineText;
+      frag.appendChild(lineDiv);
+    }
+    textarea.innerHTML = '';
+    textarea.appendChild(frag);
+    textarea.classList.toggle('is-empty', cleaned === '');
+  };
+
+  const pointToFlatOffset = (container: Node, offset: number): number => {
+    const lines = getLineEls();
+    if (lines.length === 0) {
+      const r = document.createRange();
+      r.selectNodeContents(textarea);
+      try {
+        r.setEnd(container, offset);
+        return cleanText(r.toString()).length;
+      } catch {
+        return 0;
+      }
+    }
+    let flat = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const lineEl = lines[i];
+      if (container === textarea && offset === i) return flat;
+      if (lineEl === container || lineEl.contains(container)) {
+        const r = document.createRange();
+        r.selectNodeContents(lineEl);
+        try {
+          r.setEnd(container, offset);
+          return flat + cleanText(r.toString()).length;
+        } catch {
+          return flat;
+        }
+      }
+      flat += readLineText(lineEl).length;
+      if (i < lines.length - 1) flat += 1;
+    }
+    return flat;
+  };
+
+  const flatOffsetToPoint = (targetOffset: number): { node: Node; offset: number } => {
+    const lines = getLineEls();
+    if (lines.length === 0) return { node: textarea, offset: 0 };
+    let remaining = Math.max(0, targetOffset);
+    for (let i = 0; i < lines.length; i++) {
+      const lineEl = lines[i];
+      const lineText = readLineText(lineEl);
+      if (remaining <= lineText.length || i === lines.length - 1) {
+        const clamped = Math.min(remaining, lineText.length);
+        const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+        let cur = walker.nextNode();
+        let acc = 0;
+        while (cur) {
+          const len = cur.nodeValue ? cur.nodeValue.length : 0;
+          if (acc + len >= clamped) {
+            return { node: cur, offset: clamped - acc };
+          }
+          acc += len;
+          cur = walker.nextNode();
+        }
+        return { node: lineEl, offset: 0 };
+      }
+      remaining -= lineText.length + 1;
+    }
+    return { node: lines[lines.length - 1], offset: 0 };
+  };
+
+  const getSelectionOffsets = (): CodeSelectionOffsets => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return { start: 0, end: 0, direction: 'none' };
+    const range = sel.getRangeAt(0);
+    if (!textarea.contains(range.startContainer) && !textarea.contains(range.endContainer)) {
+      return { start: 0, end: 0, direction: 'none' };
+    }
+    const s = pointToFlatOffset(range.startContainer, range.startOffset);
+    const e = range.collapsed ? s : pointToFlatOffset(range.endContainer, range.endOffset);
+    let direction: CodeSelectionDirection = 'none';
+    if (!range.collapsed && sel.anchorNode) {
+      const anchorOff = pointToFlatOffset(sel.anchorNode, sel.anchorOffset);
+      direction = anchorOff > s ? 'backward' : 'forward';
+    }
+    return { start: Math.min(s, e), end: Math.max(s, e), direction };
+  };
+
+  const setSelectionRange = (
+    selStart: number,
+    selEnd = selStart,
+    dir: CodeSelectionDirection = 'forward'
+  ): void => {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const total = readValue().length;
+    const s = Math.max(0, Math.min(total, selStart));
+    const e = Math.max(0, Math.min(total, selEnd));
+    const p1 = flatOffsetToPoint(dir === 'backward' ? e : s);
+    const p2 = flatOffsetToPoint(dir === 'backward' ? s : e);
+    try {
+      const range = document.createRange();
+      if (dir === 'backward') {
+        range.setStart(p2.node, p2.offset);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (typeof sel.extend === 'function' && s !== e) {
+          sel.extend(p1.node, p1.offset);
+        } else {
+          range.setStart(p2.node, p2.offset);
+          range.setEnd(p1.node, p1.offset);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } else {
+        range.setStart(p1.node, p1.offset);
+        range.setEnd(p2.node, p2.offset);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch {
+      // Ignore selection edge errors.
+    }
+  };
+
+  const normalizeInputDom = (): boolean => {
+    const children = Array.from(textarea.childNodes);
+    const needsNormalize = children.length === 0
+      || children.some((n) => n.nodeType !== Node.ELEMENT_NODE || !(n as Element).classList.contains('np-code-line'));
+    if (!needsNormalize) return false;
+    const sel = getSelectionOffsets();
+    const raw = cleanText(textarea.innerText || textarea.textContent || '');
+    renderInputLines(raw);
+    setSelectionRange(sel.start, sel.end, sel.direction);
+    return true;
+  };
+
+  Object.defineProperty(textarea, 'value', {
+    get: readValue,
+    set: (next: string) => {
+      renderInputLines(next);
+    },
+    configurable: true
+  });
+  Object.defineProperty(textarea, 'selectionStart', {
+    get: () => getSelectionOffsets().start,
+    configurable: true
+  });
+  Object.defineProperty(textarea, 'selectionEnd', {
+    get: () => getSelectionOffsets().end,
+    configurable: true
+  });
+  Object.defineProperty(textarea, 'selectionDirection', {
+    get: () => getSelectionOffsets().direction,
+    configurable: true
+  });
+  textarea.setSelectionRange = setSelectionRange;
+
+  return {
+    readValue,
+    renderInputLines,
+    updateInputLineIndents,
+    normalizeInputDom,
+    getSelectionOffsets,
+    setSelectionRange
+  };
+}
+
+function attachCodeUndoHistory(
+  textarea: CodeInputElement,
+  initialValue: string,
+  model: CodeInputModel,
+  onRestore: () => void
+): CodeUndoHistory {
+  const undoStack: CodeUndoEntry[] = [];
+  let redoStack: CodeUndoEntry[] = [];
+  let lastVal = cleanText(initialValue);
+  let lastCaret = { start: 0, end: 0 };
+  let groupTime = 0;
+
+  const pushEntry = (value: string, start: number, end: number): void => {
+    const top = undoStack[undoStack.length - 1];
+    if (!top || top.value !== value) {
+      undoStack.push({ value, start, end });
+      if (undoStack.length > 100) undoStack.shift();
+    }
+    redoStack = [];
+  };
+
+  textarea._pushCodeUndo = (prevVal: string, start: number, end: number) => {
+    pushEntry(prevVal, start, end);
+    groupTime = 0;
+  };
+
+  textarea._codeUndo = () => {
+    if (undoStack.length === 0) return;
+    const cur = model.readValue();
+    const curSel = model.getSelectionOffsets();
+    const prev = undoStack.pop();
+    if (!prev) return;
+    redoStack.push({ value: cur, start: curSel.start, end: curSel.end });
+    model.renderInputLines(prev.value);
+    model.setSelectionRange(prev.start, prev.end);
+    lastVal = prev.value;
+    groupTime = 0;
+    onRestore();
+  };
+
+  textarea._codeRedo = () => {
+    if (redoStack.length === 0) return;
+    const cur = model.readValue();
+    const curSel = model.getSelectionOffsets();
+    const next = redoStack.pop();
+    if (!next) return;
+    undoStack.push({ value: cur, start: curSel.start, end: curSel.end });
+    model.renderInputLines(next.value);
+    model.setSelectionRange(next.start, next.end);
+    lastVal = next.value;
+    groupTime = 0;
+    onRestore();
+  };
+
+  return {
+    recordBeforeInput: () => {
+      const sel = model.getSelectionOffsets();
+      lastCaret = { start: sel.start, end: sel.end };
+    },
+    recordInputChange: (val: string, isTrusted: boolean) => {
+      if (val === lastVal) return;
+      const now = Date.now();
+      if (isTrusted && (now - groupTime > 500 || !groupTime)) {
+        pushEntry(lastVal, lastCaret.start, lastCaret.end);
+      }
+      groupTime = now;
+      lastVal = val;
+    },
+    recordCompositionEnd: (val: string) => {
+      if (val === lastVal) return;
+      pushEntry(lastVal, lastCaret.start, lastCaret.end);
+      groupTime = 0;
+      lastVal = val;
+    }
+  };
 }
 
 export function setCodeBlockTabLevel(block: HTMLElement, level: number | string): void {
@@ -359,7 +666,9 @@ export function createCodeBlockTools({
   placeCaret,
   focusBlock,
   clearImageSelection,
-  clearCloseSelection
+  clearCloseSelection,
+  selectCodeBlockElement,
+  selectEntireNote
 }: CodeBlockToolsDeps): CodeBlockTools {
   function handleCodeKeydown(event: KeyboardEvent, block: HTMLDivElement, ta: CodeInputElement): void {
     if (isComposing() || event.isComposing || event.keyCode === 229) return;
@@ -368,6 +677,27 @@ export function createCodeBlockTools({
       event.preventDefault();
       event.stopPropagation();
       void saveNowAsync({ flushAll: true });
+      return;
+    }
+
+    if (matchesKeybinding(event, 'notepadSelectAllDocument')) {
+      event.preventDefault();
+      event.stopPropagation();
+      ta.blur();
+      selectEntireNote();
+      return;
+    }
+
+    if (matchesKeybinding(event, 'notepadSelectAll')) {
+      event.preventDefault();
+      event.stopPropagation();
+      const valLen = ta.value.length;
+      if (valLen > 0 && (ta.selectionStart > 0 || ta.selectionEnd < valLen)) {
+        ta.setSelectionRange(0, valLen, 'forward');
+      } else {
+        ta.blur();
+        selectCodeBlockElement(block);
+      }
       return;
     }
 
@@ -485,7 +815,7 @@ export function createCodeBlockTools({
 
     // ArrowUp on first line / ArrowDown on last line exits to adjacent note block.
     if (!hasCtrlOrMeta && !event.altKey && !event.shiftKey && collapsed) {
-      if (event.key === 'ArrowUp' && value.lastIndexOf('\n', start - 1) === -1) {
+      if (event.key === 'ArrowUp' && isCaretOnFirstLine(value, start)) {
         const prev = block.previousElementSibling;
         if (prev) {
           event.preventDefault();
@@ -494,7 +824,7 @@ export function createCodeBlockTools({
           return;
         }
       }
-      if (event.key === 'ArrowDown' && value.indexOf('\n', end) === -1) {
+      if (event.key === 'ArrowDown' && isCaretOnLastLine(value, end)) {
         const next = block.nextElementSibling;
         if (next) {
           event.preventDefault();
@@ -756,244 +1086,7 @@ export function createCodeBlockTools({
     textarea.setAttribute('autocapitalize', 'off');
     textarea.dataset.placeholder = t('notepad.codePlaceholder');
 
-    const getLineEls = (): HTMLElement[] =>
-      Array.from(textarea.children).filter(
-        (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('np-code-line')
-      );
-
-    const readLineText = (lineEl: HTMLElement | null | undefined): string => {
-      const raw = lineEl ? (lineEl.textContent || '') : '';
-      return raw.replace(/\r/g, '');
-    };
-
-    const readValue = (): string => {
-      const lines = getLineEls();
-      if (lines.length === 0) return cleanText(textarea.textContent || '');
-      return lines.map(readLineText).join('\n');
-    };
-
-    const updateInputLineIndents = (): void => {
-      for (const lineEl of getLineEls()) {
-        const ci = leadingIndentCols(readLineText(lineEl));
-        lineEl.dataset.ci = String(ci);
-        if (ci > 0) lineEl.style.setProperty('--ci', String(ci));
-        else lineEl.style.removeProperty('--ci');
-      }
-    };
-
-    const renderInputLines = (val: unknown): void => {
-      const cleaned = cleanText(val);
-      const rawLines = cleaned.split('\n');
-      const frag = document.createDocumentFragment();
-      for (const lineText of rawLines) {
-        const lineDiv = document.createElement('div');
-        lineDiv.className = 'np-code-line';
-        const ci = leadingIndentCols(lineText);
-        lineDiv.dataset.ci = String(ci);
-        if (ci > 0) lineDiv.style.setProperty('--ci', String(ci));
-        if (lineText === '') lineDiv.appendChild(document.createElement('br'));
-        else lineDiv.textContent = lineText;
-        frag.appendChild(lineDiv);
-      }
-      textarea.innerHTML = '';
-      textarea.appendChild(frag);
-      textarea.classList.toggle('is-empty', cleaned === '');
-    };
-
-    const pointToFlatOffset = (container: Node, offset: number): number => {
-      const lines = getLineEls();
-      if (lines.length === 0) {
-        const r = document.createRange();
-        r.selectNodeContents(textarea);
-        try {
-          r.setEnd(container, offset);
-          return cleanText(r.toString()).length;
-        } catch {
-          return 0;
-        }
-      }
-      let flat = 0;
-      for (let i = 0; i < lines.length; i++) {
-        const lineEl = lines[i];
-        if (container === textarea && offset === i) return flat;
-        if (lineEl === container || lineEl.contains(container)) {
-          const r = document.createRange();
-          r.selectNodeContents(lineEl);
-          try {
-            r.setEnd(container, offset);
-            return flat + cleanText(r.toString()).length;
-          } catch {
-            return flat;
-          }
-        }
-        flat += readLineText(lineEl).length;
-        if (i < lines.length - 1) flat += 1;
-      }
-      return flat;
-    };
-
-    const flatOffsetToPoint = (targetOffset: number): { node: Node; offset: number } => {
-      const lines = getLineEls();
-      if (lines.length === 0) return { node: textarea, offset: 0 };
-      let remaining = Math.max(0, targetOffset);
-      for (let i = 0; i < lines.length; i++) {
-        const lineEl = lines[i];
-        const lineText = readLineText(lineEl);
-        if (remaining <= lineText.length || i === lines.length - 1) {
-          const clamped = Math.min(remaining, lineText.length);
-          const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
-          let cur = walker.nextNode();
-          let acc = 0;
-          while (cur) {
-            const len = cur.nodeValue ? cur.nodeValue.length : 0;
-            if (acc + len >= clamped) {
-              return { node: cur, offset: clamped - acc };
-            }
-            acc += len;
-            cur = walker.nextNode();
-          }
-          return { node: lineEl, offset: 0 };
-        }
-        remaining -= lineText.length + 1;
-      }
-      return { node: lines[lines.length - 1], offset: 0 };
-    };
-
-    const getSelectionOffsets = (): CodeSelectionOffsets => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return { start: 0, end: 0, direction: 'none' };
-      const range = sel.getRangeAt(0);
-      if (!textarea.contains(range.startContainer) && !textarea.contains(range.endContainer)) {
-        return { start: 0, end: 0, direction: 'none' };
-      }
-      const s = pointToFlatOffset(range.startContainer, range.startOffset);
-      const e = range.collapsed ? s : pointToFlatOffset(range.endContainer, range.endOffset);
-      let direction: CodeSelectionDirection = 'none';
-      if (!range.collapsed && sel.anchorNode) {
-        const anchorOff = pointToFlatOffset(sel.anchorNode, sel.anchorOffset);
-        direction = anchorOff > s ? 'backward' : 'forward';
-      }
-      return { start: Math.min(s, e), end: Math.max(s, e), direction };
-    };
-
-    const setSelectionRange = (
-      selStart: number,
-      selEnd = selStart,
-      dir: CodeSelectionDirection = 'forward'
-    ): void => {
-      const sel = window.getSelection();
-      if (!sel) return;
-      const total = readValue().length;
-      const s = Math.max(0, Math.min(total, selStart));
-      const e = Math.max(0, Math.min(total, selEnd));
-      const p1 = flatOffsetToPoint(dir === 'backward' ? e : s);
-      const p2 = flatOffsetToPoint(dir === 'backward' ? s : e);
-      try {
-        const range = document.createRange();
-        if (dir === 'backward') {
-          range.setStart(p2.node, p2.offset);
-          range.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(range);
-          if (typeof sel.extend === 'function' && s !== e) {
-            sel.extend(p1.node, p1.offset);
-          } else {
-            range.setStart(p2.node, p2.offset);
-            range.setEnd(p1.node, p1.offset);
-            sel.removeAllRanges();
-            sel.addRange(range);
-          }
-        } else {
-          range.setStart(p1.node, p1.offset);
-          range.setEnd(p2.node, p2.offset);
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      } catch {
-        // Ignore selection edge errors.
-      }
-    };
-
-    const normalizeInputDom = (): boolean => {
-      const children = Array.from(textarea.childNodes);
-      const needsNormalize = children.length === 0
-        || children.some((n) => n.nodeType !== Node.ELEMENT_NODE || !(n as Element).classList.contains('np-code-line'));
-      if (!needsNormalize) return false;
-      const sel = getSelectionOffsets();
-      const raw = cleanText(textarea.innerText || textarea.textContent || '');
-      renderInputLines(raw);
-      setSelectionRange(sel.start, sel.end, sel.direction);
-      return true;
-    };
-
-    // Compatibility properties so existing callers work unchanged
-    Object.defineProperty(textarea, 'value', {
-      get: readValue,
-      set: (next: string) => {
-        renderInputLines(next);
-      },
-      configurable: true
-    });
-    Object.defineProperty(textarea, 'selectionStart', {
-      get: () => getSelectionOffsets().start,
-      configurable: true
-    });
-    Object.defineProperty(textarea, 'selectionEnd', {
-      get: () => getSelectionOffsets().end,
-      configurable: true
-    });
-    Object.defineProperty(textarea, 'selectionDirection', {
-      get: () => getSelectionOffsets().direction,
-      configurable: true
-    });
-    textarea.setSelectionRange = setSelectionRange;
-
-    // Lightweight per-code-block undo/redo history
-    const codeUndo: CodeUndoEntry[] = [];
-    let codeRedo: CodeUndoEntry[] = [];
-    let codeLastVal = cleanText(div.dataset.code || '');
-    let codeLastCaret = { start: 0, end: 0 };
-    let codeGroupTime = 0;
-
-    textarea._pushCodeUndo = (prevVal: string, start: number, end: number) => {
-      const top = codeUndo[codeUndo.length - 1];
-      if (!top || top.value !== prevVal) {
-        codeUndo.push({ value: prevVal, start, end });
-        if (codeUndo.length > 100) codeUndo.shift();
-      }
-      codeRedo = [];
-      codeGroupTime = 0;
-    };
-
-    textarea._codeUndo = () => {
-      if (codeUndo.length === 0) return;
-      const cur = readValue();
-      const curSel = getSelectionOffsets();
-      const prev = codeUndo.pop();
-      if (!prev) return;
-      codeRedo.push({ value: cur, start: curSel.start, end: curSel.end });
-      renderInputLines(prev.value);
-      setSelectionRange(prev.start, prev.end);
-      codeLastVal = prev.value;
-      codeGroupTime = 0;
-      syncMirror();
-      scheduleSave();
-    };
-
-    textarea._codeRedo = () => {
-      if (codeRedo.length === 0) return;
-      const cur = readValue();
-      const curSel = getSelectionOffsets();
-      const next = codeRedo.pop();
-      if (!next) return;
-      codeUndo.push({ value: cur, start: curSel.start, end: curSel.end });
-      renderInputLines(next.value);
-      setSelectionRange(next.start, next.end);
-      codeLastVal = next.value;
-      codeGroupTime = 0;
-      syncMirror();
-      scheduleSave();
-    };
+    const model = attachCodeInputModel(textarea);
 
     const updateLangBadge = (): void => {
       const current = (div.dataset.lang || '').trim();
@@ -1006,11 +1099,18 @@ export function createCodeBlockTools({
     let unregisterMermaidTheme: (() => void) | null = null;
     let editingLang = false;
 
-    const updateMermaidCollapse = (): void => {
-      const isMmd = isMermaidLang(div.dataset.lang);
-      const shouldCollapse = isMmd && mermaidValid && !div.classList.contains('is-focused') && !editingLang;
-      div.classList.toggle('is-mermaid-collapsed', shouldCollapse);
-    };
+    const previewCtrl = createPreviewBlockController({
+      block: div,
+      previewEl: mermaidPreview,
+      focusSource: (fromBottom) => {
+        textarea.focus();
+        const pos = fromBottom ? textarea.value.length : 0;
+        textarea.setSelectionRange(pos, pos);
+      },
+      isPreviewEnabled: () => isMermaidLang(div.dataset.lang),
+      canCollapse: () => mermaidValid,
+      shouldStayExpanded: () => editingLang
+    });
 
     const runMermaidRender = (): void => {
       if (!isMermaidLang(div.dataset.lang)) return;
@@ -1019,7 +1119,7 @@ export function createCodeBlockTools({
       void renderMermaidDiagram(mermaidPreview, src, t('notepad.codePlaceholder')).then((outcome) => {
         if (token !== mermaidRenderToken) return;
         mermaidValid = outcome.ok;
-        updateMermaidCollapse();
+        previewCtrl.updateCollapse();
       });
     };
 
@@ -1033,7 +1133,7 @@ export function createCodeBlockTools({
       mermaidPreview.hidden = !isMmd;
       if (!isMmd) {
         mermaidValid = false;
-        div.classList.remove('is-mermaid-collapsed');
+        previewCtrl.updateCollapse();
         if (unregisterMermaidTheme) {
           unregisterMermaidTheme();
           unregisterMermaidTheme = null;
@@ -1061,7 +1161,7 @@ export function createCodeBlockTools({
     };
 
     const syncMirror = (immediateMermaid = false): void => {
-      const val = cleanText(readValue());
+      const val = cleanText(model.readValue());
       div.dataset.code = val;
       textarea.classList.toggle('is-empty', val === '');
       const rawLines = val.split('\n');
@@ -1078,7 +1178,12 @@ export function createCodeBlockTools({
       scheduleMermaidRender(immediateMermaid);
     };
 
-    renderInputLines(div.dataset.code);
+    const history = attachCodeUndoHistory(textarea, div.dataset.code || '', model, () => {
+      syncMirror();
+      scheduleSave();
+    });
+
+    model.renderInputLines(div.dataset.code);
     updateLangBadge();
     syncMirror(true);
 
@@ -1097,7 +1202,7 @@ export function createCodeBlockTools({
       }
       langInput.hidden = true;
       langBadge.hidden = false;
-      updateMermaidCollapse();
+      previewCtrl.updateCollapse();
     };
 
     langBadge.addEventListener('dblclick', (event) => {
@@ -1120,11 +1225,11 @@ export function createCodeBlockTools({
       if (event.key === 'Enter') {
         event.preventDefault();
         finishLangEdit(true);
-        textarea.focus();
+        previewCtrl.enterEdit(false);
       } else if (event.key === 'Escape') {
         event.preventDefault();
         finishLangEdit(false);
-        textarea.focus();
+        previewCtrl.enterEdit(false);
       }
     });
 
@@ -1133,28 +1238,14 @@ export function createCodeBlockTools({
     });
 
     textarea.addEventListener('beforeinput', () => {
-      const sel = getSelectionOffsets();
-      codeLastCaret = { start: sel.start, end: sel.end };
+      history.recordBeforeInput();
     });
 
     textarea.addEventListener('input', (event) => {
       if (isComposing() || (event instanceof InputEvent && event.isComposing)) return;
-      normalizeInputDom();
-      updateInputLineIndents();
-      const val = readValue();
-      const now = Date.now();
-      if (val !== codeLastVal) {
-        if (event.isTrusted && (now - codeGroupTime > 500 || !codeGroupTime)) {
-          const top = codeUndo[codeUndo.length - 1];
-          if (!top || top.value !== codeLastVal) {
-            codeUndo.push({ value: codeLastVal, start: codeLastCaret.start, end: codeLastCaret.end });
-            if (codeUndo.length > 100) codeUndo.shift();
-          }
-          codeRedo = [];
-        }
-        codeGroupTime = now;
-        codeLastVal = val;
-      }
+      model.normalizeInputDom();
+      model.updateInputLineIndents();
+      history.recordInputChange(model.readValue(), event.isTrusted);
       syncMirror();
       scheduleSave();
     });
@@ -1164,16 +1255,9 @@ export function createCodeBlockTools({
     });
 
     textarea.addEventListener('compositionend', () => {
-      normalizeInputDom();
-      updateInputLineIndents();
-      const val = readValue();
-      if (val !== codeLastVal) {
-        codeUndo.push({ value: codeLastVal, start: codeLastCaret.start, end: codeLastCaret.end });
-        if (codeUndo.length > 100) codeUndo.shift();
-        codeRedo = [];
-        codeGroupTime = 0;
-        codeLastVal = val;
-      }
+      model.normalizeInputDom();
+      model.updateInputLineIndents();
+      history.recordCompositionEnd(model.readValue());
       syncMirror();
       scheduleSave();
     });
@@ -1181,27 +1265,40 @@ export function createCodeBlockTools({
     textarea.addEventListener('paste', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const plain = event.clipboardData ? cleanText(event.clipboardData.getData('text/plain')) : '';
-      if (!plain) return;
-      const sel = getSelectionOffsets();
-      replaceCodeRange(textarea, sel.start, sel.end, plain, sel.start + plain.length);
+      const raw = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+      const cleaned = cleanText(raw);
+      if (!cleaned) return;
+
+      const sel = model.getSelectionOffsets();
+      const curVal = model.readValue();
+      const lineStart = curVal.lastIndexOf('\n', sel.start - 1) + 1;
+      const beforeOnLine = curVal.slice(lineStart, sel.start);
+      const isAtLineStartOrIndent = /^[ \t]*$/.test(beforeOnLine);
+      const isMultiline = cleaned.includes('\n');
+
+      // Single-line paste in the middle of non-empty text: keep literal without touching indentation.
+      const inserted = !isMultiline && !isAtLineStartOrIndent
+        ? cleaned
+        : normalizePastedCode(cleaned, { dedent: isMultiline && isAtLineStartOrIndent });
+
+      replaceCodeRange(textarea, sel.start, sel.end, inserted, sel.start + inserted.length);
     });
 
     textarea.addEventListener('copy', (event) => {
-      const sel = getSelectionOffsets();
+      const sel = model.getSelectionOffsets();
       if (sel.start === sel.end) return;
       event.preventDefault();
       event.stopPropagation();
-      const text = readValue().slice(sel.start, sel.end);
+      const text = model.readValue().slice(sel.start, sel.end);
       if (event.clipboardData) event.clipboardData.setData('text/plain', text);
     });
 
     textarea.addEventListener('cut', (event) => {
-      const sel = getSelectionOffsets();
+      const sel = model.getSelectionOffsets();
       if (sel.start === sel.end) return;
       event.preventDefault();
       event.stopPropagation();
-      const text = readValue().slice(sel.start, sel.end);
+      const text = model.readValue().slice(sel.start, sel.end);
       if (event.clipboardData) event.clipboardData.setData('text/plain', text);
       replaceCodeRange(textarea, sel.start, sel.end, '', sel.start);
     });
@@ -1210,23 +1307,32 @@ export function createCodeBlockTools({
     textarea.addEventListener('focus', () => {
       clearImageSelection();
       clearCloseSelection();
-      div.classList.add('is-focused');
-      updateMermaidCollapse();
+      previewCtrl.setFocused(true);
     });
     textarea.addEventListener('blur', () => {
-      div.classList.remove('is-focused');
-      updateMermaidCollapse();
+      previewCtrl.setFocused(false);
     });
 
     surface.addEventListener('click', (event) => {
-      if (event.target instanceof Element && event.target.closest('.np-code-bar')) return;
-      if (event.target !== textarea) {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.np-code-bar')) return;
+      // Clicking inside textarea or any of its .np-code-line children: let native caret placement stand.
+      if (target instanceof Node && textarea.contains(target)) return;
+      if (div.classList.contains('is-preview-collapsed')) {
+        previewCtrl.enterEdit(false);
+        return;
+      }
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && textarea.contains(sel.anchorNode)) return;
+      if (document.activeElement !== textarea) {
         textarea.focus();
+        const end = textarea.value.length;
+        textarea.setSelectionRange(end, end);
       }
     });
 
     body.append(mirror, textarea);
-    surface.append(bar, body, mermaidPreview);
+    surface.append(bar, mermaidPreview, body);
     div.appendChild(surface);
     return div;
   }

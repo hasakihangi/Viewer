@@ -24,6 +24,7 @@
         <SolidColorBrush x:Key="TitleBarPressedBrush" Color="#1C000000" />
         <SolidColorBrush x:Key="TitleBarTabActiveBgBrush" Color="#F0F2F5" />
         <SolidColorBrush x:Key="TitleBarTabActiveBorderBrush" Color="#D6DAE2" />
+        <SolidColorBrush x:Key="TitleBarAccentBrush" Color="#E23D3D" />
         <Style x:Key="TitleBarButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="46" />
             <Setter Property="Height" Value="32" />
@@ -131,24 +132,15 @@
                             Style="{StaticResource TitleBarActionButtonStyle}"
                             Click="OnSidebarSideClick"
                             MouseRightButtonUp="OnSidebarSideRightClick">
-                        <Grid Width="15" Height="12" RenderTransformOrigin="0.5,0.5">
-                            <Grid.RenderTransform>
-                                <ScaleTransform x:Name="SidebarIconFlip" ScaleX="-1" ScaleY="1" />
-                            </Grid.RenderTransform>
+                        <Grid Width="15" Height="12" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                            <Border x:Name="SidebarIconFill"
+                                    Width="6"
+                                    HorizontalAlignment="Left"
+                                    CornerRadius="2,0,0,2"
+                                    Background="{DynamicResource TitleBarFgBrush}" />
                             <Border BorderBrush="{DynamicResource TitleBarFgBrush}"
                                     BorderThickness="1.25"
-                                    CornerRadius="2"
-                                    SnapsToDevicePixels="True">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="6" />
-                                    </Grid.ColumnDefinitions>
-                                    <Rectangle x:Name="SidebarIconFill"
-                                               Grid.Column="1"
-                                               Fill="{DynamicResource TitleBarFgBrush}" />
-                                </Grid>
-                            </Border>
+                                    CornerRadius="2" />
                         </Grid>
                     </Button>
                     <Border x:Name="TitleBarDivider"
@@ -157,6 +149,11 @@
                             Margin="3,0"
                             VerticalAlignment="Center"
                             Background="#D6DAE2" />
+                    <Button x:Name="TopmostButton"
+                            Style="{StaticResource TitleBarActionButtonStyle}"
+                            FontSize="12"
+                            Content="&#xE718;"
+                            Click="OnTopmostClick" />
                     <Button x:Name="SettingsButton"
                             Style="{StaticResource TitleBarActionButtonStyle}"
                             FontSize="14"
@@ -183,6 +180,7 @@
                               VerticalAlignment="Stretch">
                     <StackPanel x:Name="NoteTabsPanel"
                                 Orientation="Horizontal"
+                                Margin="2,0,2,0"
                                 VerticalAlignment="Bottom" />
                 </ScrollViewer>
                 </DockPanel>

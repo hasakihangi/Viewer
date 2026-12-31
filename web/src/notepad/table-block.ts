@@ -1,10 +1,21 @@
 import { t } from '../i18n.js';
 import { matchesKeybinding } from '../keybindings.js';
-import { cleanText, readTableCellText, splitInlineRich, type TableSyntax } from './utils.js';
+import {
+  cleanText,
+  normalizeTableColWidths,
+  readTableCellText,
+  splitInlineRich,
+  type TableSyntax
+} from './utils.js';
+
+const MIN_COL_WIDTH = 48;
+const DEFAULT_NEW_COL_WIDTH = 120;
+const ROW_HANDLE_GUTTER_PX = 10;
 
 export interface TableBlockOptions {
   tabLevel?: number;
   syntax?: TableSyntax;
+  colWidths?: number[];
 }
 
 export interface TableMenuItem {
@@ -183,6 +194,11 @@ export function createTableBlockTools({
     const table = document.createElement('table');
     table.className = 'np-table';
 
+    const colgroup = document.createElement('colgroup');
+    const gutterCol = document.createElement('col');
+    gutterCol.className = 'np-table-col-gutter';
+    colgroup.appendChild(gutterCol);
+
     const thead = document.createElement('thead');
     const colHeadRow = document.createElement('tr');
     colHeadRow.className = 'np-table-col-head-row';
@@ -193,7 +209,11 @@ export function createTableBlockTools({
     thead.appendChild(colHeadRow);
 
     const tbody = document.createElement('tbody');
-    table.append(thead, tbody);
+    table.append(colgroup, thead, tbody);
+
+    const resizeGuide = document.createElement('div');
+    resizeGuide.className = 'np-table-resize-guide';
+    resizeGuide.hidden = true;
 
     const addColBtn = document.createElement('button');
     addColBtn.type = 'button';
@@ -207,10 +227,11 @@ export function createTableBlockTools({
     addRowBtn.textContent = '+';
     addRowBtn.title = t('notepad.tableAddRow');
 
-    wrap.append(table, addColBtn);
+    wrap.append(table, resizeGuide, addColBtn);
     surface.append(wrap, addRowBtn);
     block.appendChild(surface);
 
+    let colWidths: number[] | null = null;
     let selectionMode: 'none' | 'row' | 'col' = 'none';
     const selectedIndices = new Set<number>();
     let selectionAnchor = -1;
@@ -232,6 +253,51 @@ export function createTableBlockTools({
       if (firstRow) return getRowTds(firstRow).length;
       const handles = getColHandles().length;
       return handles > 0 ? handles : 2;
+    }
+
+    function getDataCols(): HTMLTableColElement[] {
+      return Array.from(colgroup.querySelectorAll<HTMLTableColElement>(':scope > col:not(.np-table-col-gutter)'));
+    }
+
+    function syncColGroupCount(count: number): void {
+      while (getDataCols().length < count) {
+        colgroup.appendChild(document.createElement('col'));
+      }
+      while (getDataCols().length > count) {
+        getDataCols()[getDataCols().length - 1]?.remove();
+      }
+    }
+
+    function applyColWidths(next: number[] | null): void {
+      const count = getColCount();
+      syncColGroupCount(count);
+      const cols = getDataCols();
+      const normalized = normalizeTableColWidths(next);
+      if (!normalized) {
+        colWidths = null;
+        table.classList.remove('has-col-widths');
+        table.style.removeProperty('width');
+        delete block.dataset.colWidths;
+        for (const col of cols) col.style.removeProperty('width');
+        return;
+      }
+      const sized: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const w = normalized[i] ?? DEFAULT_NEW_COL_WIDTH;
+        sized.push(Math.max(MIN_COL_WIDTH, Math.round(w)));
+      }
+      colWidths = sized;
+      table.classList.add('has-col-widths');
+      const total = ROW_HANDLE_GUTTER_PX + sized.reduce((acc, w) => acc + w, 0);
+      table.style.width = `${total}px`;
+      block.dataset.colWidths = sized.join(',');
+      for (let i = 0; i < cols.length; i++) {
+        cols[i].style.width = `${sized[i]}px`;
+      }
+    }
+
+    function snapshotCurrentColWidths(): number[] {
+      return getColHandles().map((th) => Math.max(MIN_COL_WIDTH, Math.round(th.getBoundingClientRect().width)));
     }
 
     function getCellPosition(cell: HTMLElement): { rowIdx: number; colIdx: number } {
@@ -396,6 +462,10 @@ export function createTableBlockTools({
             if (tds[c]) tr.appendChild(tds[c]);
           }
         }
+        if (colWidths) {
+          const reordered = nextOrder.map((c) => colWidths![c] ?? DEFAULT_NEW_COL_WIDTH);
+          applyColWidths(reordered);
+        }
         scheduleSave();
       });
 
@@ -446,6 +516,15 @@ export function createTableBlockTools({
             tds[colIdx]?.remove();
           }
         }
+        if (colWidths) {
+          const next = [...colWidths];
+          for (const colIdx of sorted) {
+            if (colIdx >= 0 && colIdx < next.length) next.splice(colIdx, 1);
+          }
+          applyColWidths(next.length > 0 ? next : null);
+        } else {
+          syncColGroupCount(getColCount());
+        }
         scheduleSave();
       });
       clearHeaderSelection();
@@ -459,7 +538,102 @@ export function createTableBlockTools({
       th.setAttribute('aria-label', 'Select column');
       const grip = document.createElement('span');
       grip.className = 'np-table-handle-bar';
-      th.appendChild(grip);
+      const resizer = document.createElement('span');
+      resizer.className = 'np-table-col-resizer';
+      resizer.setAttribute('aria-hidden', 'true');
+      th.append(grip, resizer);
+
+      const updateGuidePosition = (colIdx: number): void => {
+        const handle = getColHandles()[colIdx];
+        if (!handle) return;
+        const wrapRect = wrap.getBoundingClientRect();
+        const thRect = handle.getBoundingClientRect();
+        resizeGuide.style.left = `${Math.round(thRect.right - wrapRect.left)}px`;
+      };
+
+      resizer.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const colIdx = getColHandles().indexOf(th);
+        if (colIdx < 0) return;
+
+        const beforeWidths = colWidths ? [...colWidths] : null;
+        const startWidths = colWidths ? [...colWidths] : snapshotCurrentColWidths();
+        if (colIdx >= startWidths.length) return;
+
+        const isLast = colIdx === startWidths.length - 1;
+        const startX = e.clientX;
+        const startTotal = ROW_HANDLE_GUTTER_PX + startWidths.reduce((acc, w) => acc + w, 0);
+        const addColSpace = addColBtn.offsetWidth + 4;
+        const availTableWidth = Math.max(startTotal, Math.floor(block.clientWidth - addColSpace));
+
+        applyColWidths(startWidths);
+        let latestWidths = [...startWidths];
+        let changed = false;
+
+        block.classList.add('is-resizing-cols');
+        resizeGuide.hidden = false;
+        updateGuidePosition(colIdx);
+        const prevCursor = document.body.style.cursor;
+        document.body.style.cursor = 'col-resize';
+
+        const onMove = (ev: PointerEvent): void => {
+          const dx = ev.clientX - startX;
+          const next = [...startWidths];
+          if (!isLast) {
+            const minDelta = -(startWidths[colIdx] - MIN_COL_WIDTH);
+            const maxDelta = startWidths[colIdx + 1] - MIN_COL_WIDTH;
+            const delta = Math.max(minDelta, Math.min(maxDelta, dx));
+            next[colIdx] = Math.round(startWidths[colIdx] + delta);
+            next[colIdx + 1] = Math.round(startWidths[colIdx + 1] - delta);
+          } else {
+            const otherSum = startWidths.reduce((acc, w, idx) => (idx === colIdx ? acc : acc + w), 0);
+            const maxLast = Math.max(startWidths[colIdx], availTableWidth - ROW_HANDLE_GUTTER_PX - otherSum);
+            next[colIdx] = Math.round(Math.max(MIN_COL_WIDTH, Math.min(maxLast, startWidths[colIdx] + dx)));
+          }
+          if (next.some((w, i) => w !== latestWidths[i])) {
+            changed = true;
+            latestWidths = next;
+            applyColWidths(next);
+          }
+          updateGuidePosition(colIdx);
+        };
+
+        const onUp = (): void => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          block.classList.remove('is-resizing-cols');
+          resizeGuide.hidden = true;
+          document.body.style.cursor = prevCursor;
+
+          if (changed) {
+            applyColWidths(beforeWidths);
+            commitDiscreteEdit(() => {
+              applyColWidths(latestWidths);
+              scheduleSave();
+            });
+          } else if (!beforeWidths) {
+            applyColWidths(null);
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+
+      resizer.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!colWidths) return;
+        commitDiscreteEdit(() => {
+          applyColWidths(null);
+          scheduleSave();
+        });
+      });
 
       th.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -732,6 +906,7 @@ export function createTableBlockTools({
       while (getColHandles().length > count) {
         getColHandles()[getColHandles().length - 1]?.remove();
       }
+      syncColGroupCount(count);
     }
 
     function isRowEmpty(tr: HTMLTableRowElement): boolean {
@@ -823,6 +998,13 @@ export function createTableBlockTools({
         } else {
           tr.insertBefore(td, tds[Math.max(0, colIdx)]);
         }
+      }
+      if (colWidths) {
+        const next = [...colWidths];
+        next.splice(Math.max(0, Math.min(colIdx, next.length)), 0, DEFAULT_NEW_COL_WIDTH);
+        applyColWidths(next);
+      } else {
+        syncColGroupCount(getColCount());
       }
     }
 
@@ -1201,6 +1383,9 @@ export function createTableBlockTools({
 
     for (const row of rowsData) {
       insertRowAt(tbody.children.length, row);
+    }
+    if (options.colWidths && options.colWidths.length > 0) {
+      applyColWidths(options.colWidths);
     }
 
     addColBtn.addEventListener('mousedown', (e) => e.preventDefault());

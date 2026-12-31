@@ -35,6 +35,7 @@ export const CONTEXT_MENU_DEFS: readonly ContextMenuDef[] = [
     items: [
       { id: 'popout', labelKey: 'notepad.menuPopout', kind: 'action' },
       { id: 'pin', labelKey: 'notepad.menuPin', kind: 'action' },
+      { id: 'tags', labelKey: 'notepad.menuTags', kind: 'submenu' },
       { id: 'unlink', labelKey: 'notepad.menuUnlink', kind: 'action' },
       { id: 'newNote', labelKey: 'sidebar.newNote', kind: 'action' },
       { id: 'newFolder', labelKey: 'sidebar.newFolder', kind: 'action' },
@@ -50,6 +51,7 @@ export const CONTEXT_MENU_DEFS: readonly ContextMenuDef[] = [
     defaultLayout: [
       'popout',
       'pin',
+      'tags',
       'unlink',
       MENU_SEPARATOR_TOKEN,
       'newNote',

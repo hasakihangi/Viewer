@@ -390,6 +390,12 @@ internal static class SettingsStore
         if (TryBool(incoming, "sidebarHidden", out var sidebarHidden))
             root["sidebarHidden"] = sidebarHidden;
 
+        if (TryDouble(incoming, "sidebarWidth", out var sidebarWidth) && sidebarWidth >= 160 && sidebarWidth <= 600)
+            root["sidebarWidth"] = Math.Round(sidebarWidth);
+
+        if (TryDouble(incoming, "notepadSplitRatio", out var splitRatio) && splitRatio >= 0.2 && splitRatio <= 0.8)
+            root["notepadSplitRatio"] = Math.Round(splitRatio, 4);
+
         if (TryBool(incoming, "bottomBarHidden", out var bottomBarHidden))
             root["bottomBarHidden"] = bottomBarHidden;
 
@@ -495,6 +501,25 @@ internal static class SettingsStore
         {
             var root = TryRead() ?? new JsonObject();
             root["sidebarHidden"] = hidden;
+            Write(root);
+        }
+    }
+
+    public static bool ReadSeparateNotepadTaskbar()
+    {
+        lock (Gate)
+        {
+            var root = TryRead();
+            return root != null && ReadBool(root, "separateNotepadTaskbar") == true;
+        }
+    }
+
+    public static void SaveSeparateNotepadTaskbar(bool separated)
+    {
+        lock (Gate)
+        {
+            var root = TryRead() ?? new JsonObject();
+            root["separateNotepadTaskbar"] = separated;
             Write(root);
         }
     }

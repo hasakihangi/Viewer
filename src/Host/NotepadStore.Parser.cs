@@ -16,42 +16,97 @@ internal static partial class NotepadStore
     private static readonly Regex NeedsEscapeRegex = new(@"^\\*(>{1,6}\s|<{1,6}\s*$|@img\s)", RegexOptions.Compiled);
     private static readonly Regex EscapedLineRegex = new(@"^\\(\\*)(>{1,6}\s|<{1,6}\s*$|@img\s)", RegexOptions.Compiled);
 
-    private static long? TryReadCreateTimeMs(string physicalFilePath)
+    private static (long? CreatedAt, List<string> Tags) TryReadFrontmatterMeta(string physicalFilePath)
     {
+        long? createdAt = null;
+        List<string> tags = [];
         try
         {
             using var fs = new FileStream(physicalFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 512);
             using var reader = new StreamReader(fs, Utf8NoBom, detectEncodingFromByteOrderMarks: true, bufferSize: 512);
             var firstLine = reader.ReadLine();
             if (firstLine == null || firstLine.TrimEnd() != "---")
-                return null;
+                return (null, tags);
 
             for (var i = 0; i < MaxFrontmatterScanLines; i++)
             {
                 var line = reader.ReadLine();
-                if (line == null)
-                    return null;
-                if (line.TrimEnd() == "---")
-                    return null;
+                if (line == null || line.TrimEnd() == "---")
+                    break;
 
                 var colon = line.IndexOf(':');
                 if (colon <= 0)
                     continue;
                 var key = line[..colon].Trim();
-                if (!string.Equals(key, "create-time", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
                 var val = line[(colon + 1)..].Trim();
-                if (TryParseCreateTime(val, out var dt))
-                    return new DateTimeOffset(dt).ToUnixTimeMilliseconds();
+
+                if (createdAt == null && string.Equals(key, "create-time", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryParseCreateTime(val, out var dt))
+                        createdAt = new DateTimeOffset(dt).ToUnixTimeMilliseconds();
+                }
+                else if (tags.Count == 0 && string.Equals(key, "tags", StringComparison.OrdinalIgnoreCase))
+                {
+                    tags = ParseTagsFrontmatterValue(val);
+                }
             }
         }
         catch
         {
             // Ignore unreadable files.
         }
-        return null;
+        return (createdAt, tags);
     }
+
+    private static List<string> ParseTagsFrontmatterValue(string rawValue)
+    {
+        var trimmed = (rawValue ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return [];
+
+        if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<string>>(trimmed, Options);
+                if (parsed != null)
+                {
+                    return parsed
+                        .Select(s => (s ?? "").Trim())
+                        .Where(s => !string.IsNullOrEmpty(s))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                }
+            }
+            catch
+            {
+                // Fallback to simple comma split below.
+            }
+
+            var inner = trimmed[1..^1].Trim();
+            if (string.IsNullOrEmpty(inner))
+                return [];
+            return inner.Split(',')
+                .Select(s => s.Trim().Trim('"', '\''))
+                .Where(s => !string.IsNullOrEmpty(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        return [];
+    }
+
+    private static string FormatTagsFrontmatterLine(List<string> tags)
+    {
+        var encoded = JsonSerializer.Serialize(tags, new JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        return $"tags: {encoded}";
+    }
+
+    private static long? TryReadCreateTimeMs(string physicalFilePath) =>
+        TryReadFrontmatterMeta(physicalFilePath).CreatedAt;
 
     private static bool TryParseCreateTime(string value, out DateTime result)
     {

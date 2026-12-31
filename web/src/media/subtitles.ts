@@ -3,6 +3,7 @@ import {
   bridge, ui, screen, state, currentTrack, videoPictureOpen, samePath, esc
 } from '../state.js';
 import { renderSubtitleReader } from '../lyrics.js';
+import { computeVideoStageLayout } from '../video-layout.js';
 import type { MediaTrackMeta, SubtitlesResponse, SubtitleTrack } from '../types/bridge.js';
 
 export interface SubtitleCallbacks {
@@ -35,13 +36,23 @@ export function hasActiveSubtitles(): boolean {
   return state.subtitleTracks.length > 0 && (!!state.subtitleChoice || !!state.secondarySubtitleChoice);
 }
 
-export function syncVideoSubtitleBelowLayout(): void {
-  const open = state.view === 'lyrics' && state.queue.kind === 'video' && !!currentTrack();
-  const reading = open && state.subtitleReading;
-  ui.viewLyrics.classList.toggle(
-    'sub-below',
-    open && !reading && !!state.videoSubtitleBelow && hasActiveSubtitles()
-  );
+const CUE_GAP_PX = 4;
+const CUE_BOTTOM_MARGIN_PX = 14;
+
+function computeSubtitleReserveHeight(stageH: number): number {
+  const fontSize = parseFloat(window.getComputedStyle(ui.cueLine).fontSize) || 20;
+  const primaryLineH = fontSize * 1.4;
+  const hasBothTracks = !!state.subtitleChoice && !!state.secondarySubtitleChoice;
+  const baseCueH = hasBothTracks
+    ? (primaryLineH * 2 + fontSize * 0.82 * 1.4 + 3)
+    : (primaryLineH * 2);
+  const desired = Math.ceil(CUE_GAP_PX + baseCueH + CUE_BOTTOM_MARGIN_PX);
+  return Math.min(Math.floor(stageH * 0.35), desired);
+}
+
+function clearVideoFrameLayout(): void {
+  ui.videoStage.style.removeProperty('--video-frame-top');
+  ui.videoStage.style.removeProperty('--video-frame-h');
 }
 
 export function applySubtitleChoices(
@@ -82,7 +93,6 @@ export function applySubtitleChoices(
     state.videoResume.secondarySubtitleKey = state.secondarySubtitleChoice;
   }
   if (tracks.length === 0 && state.subtitleReading) state.subtitleReading = false;
-  syncVideoSubtitleBelowLayout();
   if (state.view === 'lyrics' && state.queue.kind === 'video') {
     if (state.subtitleReading) renderSubtitleReader();
     else {
@@ -119,34 +129,39 @@ export function clearCueLine(): void {
 }
 
 export function positionCueLine(): void {
-  if (!videoPictureOpen()) return;
-  if (state.videoSubtitleBelow && hasActiveSubtitles()) {
-    ui.cueLine.style.top = '';
-    ui.cueLine.style.bottom = '';
+  if (!videoPictureOpen()) {
+    clearVideoFrameLayout();
     return;
   }
-  if (!lastCueHtml) return;
-  const stageW = ui.videoFrame.clientWidth;
-  const stageH = ui.videoFrame.clientHeight;
+  const stageW = ui.videoStage.clientWidth;
+  const stageH = ui.videoStage.clientHeight;
   if (stageW <= 0 || stageH <= 0) return;
 
-  const vw = screen.videoWidth;
-  const vh = screen.videoHeight;
-  let vidBottom = stageH;
-  if (vw > 0 && vh > 0) {
-    const scale = Math.min(stageW / vw, stageH / vh);
-    const renderedH = vh * scale;
-    vidBottom = (stageH + renderedH) / 2;
+  const subBelow = !!state.videoSubtitleBelow && hasActiveSubtitles();
+  const reserveBelow = subBelow ? computeSubtitleReserveHeight(stageH) : 0;
+  const cueH = lastCueHtml ? (ui.cueLine.offsetHeight || 0) : 0;
+
+  const layout = computeVideoStageLayout({
+    stageW,
+    stageH,
+    videoW: screen.videoWidth,
+    videoH: screen.videoHeight,
+    subBelow,
+    reserveBelow,
+    cueH,
+    gap: CUE_GAP_PX,
+    bottomMargin: CUE_BOTTOM_MARGIN_PX
+  });
+
+  if (subBelow) {
+    ui.videoStage.style.setProperty('--video-frame-top', layout.frameTop + 'px');
+    ui.videoStage.style.setProperty('--video-frame-h', layout.frameH + 'px');
+  } else {
+    clearVideoFrameLayout();
   }
 
-  const cueH = ui.cueLine.offsetHeight || 0;
-  const bottomMargin = 14;
-  const gap = 4;
-  let top = vidBottom + gap;
-  if (top + cueH + bottomMargin > stageH) {
-    top = Math.max(bottomMargin, stageH - cueH - bottomMargin);
-  }
-  ui.cueLine.style.top = Math.round(top) + 'px';
+  if (!lastCueHtml) return;
+  ui.cueLine.style.top = layout.cueTop + 'px';
   ui.cueLine.style.bottom = 'auto';
 }
 

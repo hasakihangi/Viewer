@@ -1,17 +1,18 @@
 import { t } from './i18n.js';
 import { iconSvg } from './icons.js';
-import { pushModal, popModal, showContextMenu } from './modal.js';
+import { showContextMenu } from './modal.js';
 import type { ContextMenuItem } from './modal.js';
+import { showNativeContextMenu } from './native-menu.js';
+import type { NativeMenuActionInput } from './native-menu.js';
 import { applyContextMenuLayout } from './context-menus.js';
 import {
-  bridge, ui, state, hooks, windowId, samePath, baseName, esc, saveNow,
-  scheduleSave as scheduleSettingsSave
+  bridge, ui, state, hooks, windowId, samePath, baseName, esc, saveNow, scheduleSave
 } from './state.js';
 import {
   openInputModal, openAlbum, isDraggingPicture, getDraggedPicturePaths, clearDraggedPicturePaths
 } from './pictures.js';
 import { createNotepadController } from './notepad/editor.js';
-import { readBlobAsDataUrl } from './notepad/utils.js';
+import { normPath as norm, readBlobAsDataUrl } from './notepad/utils.js';
 import {
   syncNoteTabs,
   ensureNoteTab,
@@ -21,18 +22,57 @@ import {
   handleNoteTabAction as handleNoteTabActionCore
 } from './notepad/tabs.js';
 import type { NoteTabActionData } from './notepad/tabs.js';
+import {
+  ensureNoteScrollPositionsLoaded,
+  flushNoteScrollPositions,
+  captureNoteScrollPositions,
+  restoreNoteScrollPosition,
+  bindNoteScrollListeners
+} from './notepad/scroll-state.js';
+import {
+  clearNoteLinks,
+  getLinkedPair,
+  getLinkedPeer,
+  refreshNoteLinks
+} from './notepad/links.js';
+import {
+  expandedFolders,
+  normParent,
+  parentDirOf,
+  syncExpandedFoldersToState,
+  hydrateExpandedFoldersFromState,
+  expandAncestorsOfPath,
+  getPinnedList,
+  setPinnedList,
+  isNotePinned,
+  rewriteTreeMetadataOnRename,
+  rewriteTreeMetadataOnMove,
+  pruneTreeMetadataOnDelete
+} from './notepad/tree-metadata.js';
+import {
+  getNoteTagColor,
+  setNoteTagsCache,
+  clearNoteTagsCache,
+  hasActiveNoteTagFilters,
+  getActiveNoteTagFilterNames,
+  clearActiveNoteTagFilters,
+  resetNoteTagsState,
+  applyTagDotColors,
+  refreshNoteTags,
+  buildNoteTagsNativeSubmenu,
+  bindNoteTagSectionEvents
+} from './notepad/tags.js';
+import { createQuickNoteFolderPicker } from './notepad/quick-note-folder.js';
 import type {
   NotepadController,
+  NotepadFilterTagsResponse,
   NotepadImageResult,
   NotepadLinkActionResponse,
-  NotepadLinkPair,
-  NotepadLinksResponse,
   NotepadSaveResponse,
   NotepadTreeEntryItem,
   NotepadTreeFolderItem,
   NotepadTreeResponse
 } from './types/notepad.js';
-import type { NotepadFolderEntry, NotepadFolderListResponse } from './types/bridge.js';
 import type { AppHooks } from './types/state.js';
 
 export { createNotepadController, syncNoteTabs };
@@ -97,76 +137,8 @@ let mainController: NotepadController | null = null;
 let secondaryController: NotepadController | null = null;
 let activeLeftNotePath = '';
 let activeRightNotePath = '';
-const noteLinksMap = new Map<string, NotepadLinkPair>();
-const expandedFolders = new Set<string>();
 const selectedTreeItems = new Map<string, SelectedTreeEntry>();
 let treeSelectionAnchor = '';
-let treeMenuTarget: TreeMenuTarget | null = null;
-
-function norm(p: string | null | undefined): string {
-  return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-}
-
-function normParent(p: string | null | undefined): string {
-  const n = norm(p);
-  const idx = n.lastIndexOf('/');
-  return idx > 0 ? n.slice(0, idx) : '';
-}
-
-function parentDirOf(p: string | null | undefined): string {
-  const trimmed = String(p || '').replace(/[\\/]+$/, '');
-  const idx = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
-  return idx > 0 ? trimmed.slice(0, idx) : '';
-}
-
-function syncExpandedFoldersToState(): void {
-  state.notepadExpandedFolders = [...expandedFolders];
-  scheduleSettingsSave();
-}
-
-function hydrateExpandedFoldersFromState(): void {
-  expandedFolders.clear();
-  const rootNorm = norm(state.notepadRootDirectory);
-  if (!rootNorm || !Array.isArray(state.notepadExpandedFolders)) return;
-  for (const p of state.notepadExpandedFolders) {
-    const n = norm(p);
-    if (n && (n === rootNorm || n.startsWith(rootNorm + '/'))) {
-      expandedFolders.add(n);
-    }
-  }
-}
-
-function getPinnedKey(folderPath?: string): string {
-  return norm(folderPath || state.notepadRootDirectory);
-}
-
-function getPinnedList(folderPath?: string): string[] {
-  const key = getPinnedKey(folderPath);
-  if (!key || !state.notepadPinnedNotes || typeof state.notepadPinnedNotes !== 'object') return [];
-  const list = state.notepadPinnedNotes[key];
-  return Array.isArray(list) ? list : [];
-}
-
-function setPinnedList(folderPath: string, list: string[]): void {
-  const key = getPinnedKey(folderPath);
-  if (!key) return;
-  if (!state.notepadPinnedNotes || typeof state.notepadPinnedNotes !== 'object') {
-    state.notepadPinnedNotes = {};
-  }
-  const clean = [...new Set(list.map(norm).filter(Boolean))];
-  if (clean.length > 0) {
-    state.notepadPinnedNotes[key] = clean;
-  } else {
-    delete state.notepadPinnedNotes[key];
-  }
-}
-
-function isNotePinned(notePath: string, folderPath = ''): boolean {
-  const n = norm(notePath);
-  if (!n) return false;
-  const parentKey = folderPath ? norm(folderPath) : normParent(notePath);
-  return getPinnedList(parentKey).includes(n);
-}
 
 async function togglePinNote(notePath: string): Promise<void> {
   const n = norm(notePath);
@@ -184,178 +156,6 @@ async function togglePinNote(notePath: string): Promise<void> {
   await refreshNotepadTree();
 }
 
-function rewritePathPrefix(p: string, oldNorm: string, newNorm: string): string {
-  const n = norm(p);
-  if (n === oldNorm) return newNorm;
-  if (n.startsWith(oldNorm + '/')) return newNorm + n.slice(oldNorm.length);
-  return n;
-}
-
-function rewriteTreeMetadataOnRename(oldPath: string, newPath: string, isFolder: boolean): boolean {
-  const oldNorm = norm(oldPath);
-  const newNorm = norm(newPath);
-  if (!oldNorm || !newNorm || oldNorm === newNorm) return false;
-  let changed = false;
-
-  if (!isFolder) {
-    const parentKey = normParent(oldPath);
-    const list = getPinnedList(parentKey);
-    const idx = list.indexOf(oldNorm);
-    if (idx >= 0) {
-      const updated = [...list];
-      updated[idx] = newNorm;
-      setPinnedList(parentKey, updated);
-      changed = true;
-    }
-    return changed;
-  }
-
-  const nextExpanded = new Set<string>();
-  for (const f of expandedFolders) {
-    const mapped = rewritePathPrefix(f, oldNorm, newNorm);
-    if (mapped !== f) changed = true;
-    nextExpanded.add(mapped);
-  }
-  if (changed) {
-    expandedFolders.clear();
-    for (const f of nextExpanded) expandedFolders.add(f);
-    state.notepadExpandedFolders = [...expandedFolders];
-  }
-
-  if (state.notepadPinnedNotes && typeof state.notepadPinnedNotes === 'object') {
-    const nextPinned: Record<string, string[]> = {};
-    let pinnedChanged = false;
-    for (const [k, arr] of Object.entries(state.notepadPinnedNotes)) {
-      const nextK = rewritePathPrefix(k, oldNorm, newNorm);
-      if (nextK !== k) pinnedChanged = true;
-      const nextArr = Array.isArray(arr)
-        ? arr.map((item) => {
-            const mapped = rewritePathPrefix(item, oldNorm, newNorm);
-            if (mapped !== item) pinnedChanged = true;
-            return mapped;
-          })
-        : [];
-      if (nextArr.length > 0) nextPinned[nextK] = nextArr;
-    }
-    if (pinnedChanged) {
-      state.notepadPinnedNotes = nextPinned;
-      changed = true;
-    }
-  }
-
-  if (state.quickNoteFolder) {
-    const qnNorm = norm(state.quickNoteFolder);
-    if (qnNorm === oldNorm) {
-      state.quickNoteFolder = newPath;
-      changed = true;
-    } else if (qnNorm.startsWith(oldNorm + '/')) {
-      state.quickNoteFolder = newPath + state.quickNoteFolder.slice(oldPath.length);
-      changed = true;
-    }
-  }
-  return changed;
-}
-
-function rewriteTreeMetadataOnMove(oldPath: string, newPath: string, isFolder: boolean, destFolder: string): boolean {
-  if (isFolder) {
-    return rewriteTreeMetadataOnRename(oldPath, newPath, true);
-  }
-  const oldNorm = norm(oldPath);
-  const newNorm = norm(newPath);
-  const oldParent = normParent(oldPath);
-  const newParent = norm(destFolder);
-  if (!oldNorm || !newNorm || !oldParent || !newParent) return false;
-
-  const oldList = getPinnedList(oldParent);
-  const idx = oldList.indexOf(oldNorm);
-  if (idx < 0) return false;
-
-  const updatedOld = oldList.filter((p) => p !== oldNorm);
-  setPinnedList(oldParent, updatedOld);
-  const destList = [...getPinnedList(newParent)];
-  if (!destList.includes(newNorm)) destList.push(newNorm);
-  setPinnedList(newParent, destList);
-  return true;
-}
-
-function pruneTreeMetadataOnDelete(targetPath: string, isFolder: boolean): boolean {
-  const targetNorm = norm(targetPath);
-  if (!targetNorm) return false;
-  let changed = false;
-
-  if (!isFolder) {
-    const parentKey = normParent(targetPath);
-    const list = getPinnedList(parentKey);
-    if (list.includes(targetNorm)) {
-      setPinnedList(parentKey, list.filter((p) => p !== targetNorm));
-      changed = true;
-    }
-    return changed;
-  }
-
-  for (const f of [...expandedFolders]) {
-    if (f === targetNorm || f.startsWith(targetNorm + '/')) {
-      expandedFolders.delete(f);
-      changed = true;
-    }
-  }
-  if (changed) state.notepadExpandedFolders = [...expandedFolders];
-
-  if (state.notepadPinnedNotes && typeof state.notepadPinnedNotes === 'object') {
-    for (const k of Object.keys(state.notepadPinnedNotes)) {
-      if (k === targetNorm || k.startsWith(targetNorm + '/')) {
-        delete state.notepadPinnedNotes[k];
-        changed = true;
-      }
-    }
-  }
-
-  if (state.quickNoteFolder) {
-    const qnNorm = norm(state.quickNoteFolder);
-    if (qnNorm === targetNorm || qnNorm.startsWith(targetNorm + '/')) {
-      state.quickNoteFolder = '';
-      changed = true;
-    }
-  }
-  return changed;
-}
-
-export function hideNotepadTreeMenu(): void {
-  if (!ui.notepadTreeMenu) return;
-  ui.notepadTreeMenu.hidden = true;
-  treeMenuTarget = null;
-}
-
-function getLinkedPair(notePath: string | null | undefined): NotepadLinkPair | null {
-  const key = norm(notePath);
-  if (!key) return null;
-  return noteLinksMap.get(key) || null;
-}
-
-function getLinkedPeer(notePath: string | null | undefined): string {
-  const pair = getLinkedPair(notePath);
-  if (!pair || !notePath) return '';
-  return samePath(pair.left, notePath) ? pair.right : pair.left;
-}
-
-async function refreshNoteLinks(): Promise<void> {
-  noteLinksMap.clear();
-  if (!state.notepadRootDirectory) return;
-  try {
-    const raw = await bridge.notepadGetLinks(state.notepadRootDirectory);
-    const res = JSON.parse(raw || '{}') as NotepadLinksResponse;
-    if (res.ok && Array.isArray(res.pairs)) {
-      for (const pair of res.pairs) {
-        if (!pair?.left || !pair?.right) continue;
-        noteLinksMap.set(norm(pair.left), pair);
-        noteLinksMap.set(norm(pair.right), pair);
-      }
-    }
-  } catch {
-    // Ignore link load failure.
-  }
-}
-
 export function updateMainViewVisibility(): void {
   const hasRoot = !!state.notepadRootDirectory;
   const hasNote = hasRoot && !!state.notepadLastNotePath;
@@ -364,9 +164,10 @@ export function updateMainViewVisibility(): void {
   const isSplit = hasNote && !!rightPath;
 
   if (ui.notepadSetup) ui.notepadSetup.hidden = hasRoot;
-  if (ui.notepadEmptyPick) ui.notepadEmptyPick.hidden = !hasRoot || hasNote;
+  if (ui.notepadPrimaryPane) ui.notepadPrimaryPane.classList.toggle('is-empty', hasRoot && !hasNote);
   if (ui.notepadScroll) ui.notepadScroll.hidden = !hasNote;
   if (ui.notepadSecondaryPane) ui.notepadSecondaryPane.hidden = !isSplit;
+  if (ui.notepadPaneSplitter) ui.notepadPaneSplitter.hidden = !isSplit;
   ui.viewNotepad?.classList.toggle('is-linked-split', isSplit);
 
   if (ui.notepadTitle) {
@@ -412,13 +213,25 @@ function renderNoteRowHtml(n: NotepadTreeEntryItem, parentDir: string, pinned: b
     || (!!activeLeftNotePath && samePath(activeLeftNotePath, n.path))
     || (!!activeRightNotePath && samePath(activeRightNotePath, n.path))
   );
+  const rawTags = Array.isArray(n.tags) ? n.tags : [];
+  setNoteTagsCache(n.path, rawTags);
+  const coloredDots: string[] = [];
+  for (const tagName of rawTags) {
+    const color = getNoteTagColor(tagName);
+    if (color) {
+      coloredDots.push(`<span class="np-tree-tag-dot" data-tag-color="${esc(color)}" title="${esc(tagName)}"></span>`);
+    }
+  }
+  const tagDotsHtml = coloredDots.length > 0
+    ? `<span class="np-tree-tag-dots" aria-hidden="true">${coloredDots.join('')}</span>`
+    : '';
   const pinnedClass = pinned ? ' is-pinned' : '';
   const pinnedAttr = pinned ? ' data-np-pinned="1"' : '';
   const pinIcon = pinned ? `<span class="np-tree-pin" aria-hidden="true">${TREE_PIN_SVG}</span>` : '';
   const peerPath = getLinkedPeer(n.path);
   const leading = peerPath
-    ? `<span class="np-tree-chevron np-tree-link-badge" data-np-link-peer="${esc(peerPath)}" title="${esc(t('notepad.jumpLinkedPeerTitle'))}">${TREE_LINK_SVG}</span>`
-    : '<span class="np-tree-chevron np-tree-chevron-spacer" aria-hidden="true"></span>';
+    ? `${tagDotsHtml}<span class="np-tree-chevron np-tree-link-badge" data-np-link-peer="${esc(peerPath)}" title="${esc(t('notepad.jumpLinkedPeerTitle'))}">${TREE_LINK_SVG}</span>`
+    : (tagDotsHtml || '<span class="np-tree-chevron np-tree-chevron-spacer" aria-hidden="true"></span>');
   return `<button type="button" class="np-tree-row np-tree-note-btn${active ? ' active' : ''}${pinnedClass}" draggable="true" data-np-note="${esc(n.path)}" data-np-parent="${esc(parentDir)}"${pinnedAttr} title="${esc(n.path)}">
       ${leading}
       <span class="np-tree-name">${esc(n.name)}</span>
@@ -499,6 +312,7 @@ async function loadTreeChildren(folderPath: string, container: HTMLElement | nul
       return;
     }
     container.innerHTML = renderTreeNodesHtml(folders, albums, notes, depth, folderPath || state.notepadRootDirectory);
+    applyTagDotColors(container);
 
     for (const f of folders) {
       if (expandedFolders.has(norm(f.path))) {
@@ -581,23 +395,52 @@ function filterTopLevelTreeEntries(entries: SelectedTreeEntry[]): SelectedTreeEn
   });
 }
 
-export async function refreshNotepadTree(): Promise<void> {
+export async function refreshNotepadTree(options: { preserveScroll?: boolean } = {}): Promise<void> {
   if (!ui.notepadTree) return;
+  const preserveScroll = options.preserveScroll !== false;
   const scroller = ui.sideScroll || document.getElementById('sideScroll');
   const prevScrollTop = scroller ? scroller.scrollTop : 0;
   if (!state.notepadRootDirectory) {
-    noteLinksMap.clear();
+    clearNoteLinks();
+    resetNoteTagsState();
     selectedTreeItems.clear();
     treeSelectionAnchor = '';
     ui.notepadTree.innerHTML = `<p class="side-empty">${esc(t('notepad.noRoot'))}</p>`;
     return;
   }
-  await refreshNoteLinks();
+  await Promise.all([refreshNoteLinks(), refreshNoteTags()]);
+  clearNoteTagsCache();
+
+  if (hasActiveNoteTagFilters()) {
+    const activeNames = getActiveNoteTagFilterNames();
+    try {
+      const raw = await bridge.notepadFilterByTags(state.notepadRootDirectory, JSON.stringify(activeNames));
+      const res = JSON.parse(raw || '{}') as NotepadFilterTagsResponse;
+      const notes = res.ok && Array.isArray(res.notes) ? res.notes : [];
+      const headerHtml = `<div class="np-tag-filter-bar"><button type="button" class="np-tag-filter-clear" data-np-clear-tag-filter="1">${esc(t('notepad.tagFilterClear'))}</button></div>`;
+      if (notes.length === 0) {
+        ui.notepadTree.innerHTML = `${headerHtml}<p class="side-empty">${esc(t('notepad.tagFilterEmpty'))}</p>`;
+      } else {
+        const listHtml = notes.map((n) => renderNoteRowHtml(n, parentDirOf(n.path), false)).join('');
+        ui.notepadTree.innerHTML = headerHtml + listHtml;
+        applyTagDotColors(ui.notepadTree);
+      }
+    } catch {
+      ui.notepadTree.innerHTML = `<p class="side-empty">${esc(t('notepad.dirLoadFailed'))}</p>`;
+    }
+    pruneTreeSelection();
+    if (preserveScroll && scroller) {
+      scroller.scrollTop = prevScrollTop;
+      requestAnimationFrame(() => { scroller.scrollTop = prevScrollTop; });
+    }
+    return;
+  }
+
   const staging = document.createElement('div');
   await loadTreeChildren('', staging, 0);
   ui.notepadTree.replaceChildren(...staging.childNodes);
   pruneTreeSelection();
-  if (scroller) {
+  if (preserveScroll && scroller) {
     scroller.scrollTop = prevScrollTop;
     requestAnimationFrame(() => {
       scroller.scrollTop = prevScrollTop;
@@ -631,14 +474,62 @@ export function markActiveAlbumInTree(): void {
   }
 }
 
+async function locateItemInTree(explicitPath?: string): Promise<void> {
+  if (!state.notepadRootDirectory || !ui.notepadTree) return;
+  const targetPath = explicitPath
+    || ((state.view === 'pictures' && state.activeTagIds.length === 0 && !!state.albumPath)
+      ? state.albumPath
+      : state.notepadLastNotePath);
+  if (!targetPath) return;
+  const isAlbum = /\.photo-album$/i.test(targetPath.trim().replace(/[\\/]+$/, ''));
+  if (hasActiveNoteTagFilters()) {
+    clearActiveNoteTagFilters();
+  }
+  if (!expandAncestorsOfPath(targetPath)) return;
+  await refreshNotepadTree({ preserveScroll: false });
+  const selector = isAlbum ? '[data-np-album]' : '[data-np-note]';
+  const attrKey = isAlbum ? 'npAlbum' : 'npNote';
+  let found: HTMLElement | null = null;
+  for (const row of ui.notepadTree.querySelectorAll<HTMLElement>(selector)) {
+    if (samePath(row.dataset[attrKey], targetPath)) {
+      found = row;
+      break;
+    }
+  }
+  if (found) {
+    const scroller = ui.sideScroll || document.getElementById('sideScroll');
+    requestAnimationFrame(() => {
+      if (!found) return;
+      if (scroller) {
+        const sRect = scroller.getBoundingClientRect();
+        const fRect = found.getBoundingClientRect();
+        const visible = fRect.top >= sRect.top + 8 && fRect.bottom <= sRect.bottom - 8;
+        if (!visible) {
+          const targetTop = scroller.scrollTop + (fRect.top - sRect.top) - (scroller.clientHeight - fRect.height) / 2;
+          scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+        }
+      } else {
+        found.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      found.classList.remove('is-located');
+      void found.offsetWidth;
+      found.classList.add('is-located');
+      window.setTimeout(() => found?.classList.remove('is-located'), 950);
+    });
+  }
+}
+
 export async function handleNoteTabAction(data: NoteTabActionData | null | undefined): Promise<void> {
   return handleNoteTabActionCore(data, {
     saveNotepadNow,
     openNote,
     openAlbumTab,
+    revealInTree: (path) => locateItemInTree(path),
     updateMainViewVisibility,
     markActiveNoteInTree,
     clearActiveNote: async () => {
+      captureNoteScrollPositions(activeLeftNotePath, activeRightNotePath);
+      flushNoteScrollPositions();
       activeLeftNotePath = '';
       activeRightNotePath = '';
       if (mainController) await mainController.loadNote('', '');
@@ -659,6 +550,8 @@ async function openAlbumTab(albumPath: string): Promise<void> {
 
 async function openNote(notePath: string): Promise<void> {
   if (!state.notepadRootDirectory || !notePath || !mainController) return;
+  await ensureNoteScrollPositionsLoaded();
+  captureNoteScrollPositions(activeLeftNotePath, activeRightNotePath);
   await saveNotepadNow();
 
   const pair = getLinkedPair(notePath);
@@ -692,6 +585,10 @@ async function openNote(notePath: string): Promise<void> {
     return;
   }
 
+  if (leftRes.ok) {
+    restoreNoteScrollPosition(ui.notepadScroll, nextLeft, false);
+  }
+
   if (nextRight && secondaryController) {
     const rightRes = await secondaryController.loadNote(state.notepadRootDirectory, nextRight);
     if (!rightRes.ok && rightRes.reason === 'missing-note') {
@@ -699,6 +596,8 @@ async function openNote(notePath: string): Promise<void> {
       await secondaryController.loadNote('', '');
       updateMainViewVisibility();
       await refreshNotepadTree();
+    } else if (rightRes.ok) {
+      restoreNoteScrollPosition(ui.notepadScrollRight, nextRight, true);
     }
   } else if (secondaryController) {
     await secondaryController.loadNote('', '');
@@ -713,7 +612,7 @@ async function pickWorkspaceFolder(): Promise<void> {
   state.notepadLastNotePath = '';
   activeLeftNotePath = '';
   activeRightNotePath = '';
-  noteLinksMap.clear();
+  clearNoteLinks();
   state.quickNoteFolder = '';
   state.notepadOpenTabs = [];
   expandedFolders.clear();
@@ -1167,53 +1066,6 @@ export function bindNotepadEvents(): void {
   hooks.syncNoteTabs = syncNoteTabs;
   hooks.openAlbumByPath = openAlbumTab;
 
-  const expandAncestorsOfPath = (targetPath: string): boolean => {
-    if (!state.notepadRootDirectory || !targetPath) return false;
-    const rootNorm = norm(state.notepadRootDirectory);
-    const targetNorm = norm(targetPath);
-    if (!targetNorm.startsWith(rootNorm + '/')) return false;
-    const rel = targetPath.slice(state.notepadRootDirectory.replace(/[\\/]+$/, '').length).replace(/^[\\/]/, '');
-    const parts = rel.split(/[\\/]/);
-    let acc = state.notepadRootDirectory.replace(/[\\/]+$/, '');
-    const sep = state.notepadRootDirectory.includes('\\') ? '\\' : '/';
-    let changed = false;
-    for (let i = 0; i < parts.length - 1; i++) {
-      acc = acc + sep + parts[i];
-      const key = norm(acc);
-      if (!expandedFolders.has(key)) {
-        expandedFolders.add(key);
-        changed = true;
-      }
-    }
-    if (changed) syncExpandedFoldersToState();
-    return true;
-  };
-
-  const locateActiveItemInTree = async (): Promise<void> => {
-    if (!state.notepadRootDirectory || !ui.notepadTree) return;
-    const isViewingAlbum = state.view === 'pictures' && state.activeTagIds.length === 0 && !!state.albumPath;
-    const targetPath = isViewingAlbum ? state.albumPath : state.notepadLastNotePath;
-    if (!targetPath) return;
-    if (!expandAncestorsOfPath(targetPath)) return;
-    await refreshNotepadTree();
-    const selector = isViewingAlbum ? '[data-np-album]' : '[data-np-note]';
-    const attrKey = isViewingAlbum ? 'npAlbum' : 'npNote';
-    let found: HTMLElement | null = null;
-    for (const row of ui.notepadTree.querySelectorAll<HTMLElement>(selector)) {
-      if (samePath(row.dataset[attrKey], targetPath)) {
-        found = row;
-        break;
-      }
-    }
-    if (found) {
-      found.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      found.classList.remove('is-located');
-      void found.offsetWidth;
-      found.classList.add('is-located');
-      window.setTimeout(() => found?.classList.remove('is-located'), 950);
-    }
-  };
-
   hooks.openNoteByPath = async (targetPath: string) => {
     if (!state.notepadRootDirectory || !targetPath) return;
     expandAncestorsOfPath(targetPath);
@@ -1264,8 +1116,7 @@ export function bindNotepadEvents(): void {
 
   ui.notepadLinkFolderBtn?.addEventListener('click', () => void pickWorkspaceFolder());
   ui.notepadChangeRootBtn?.addEventListener('click', () => void pickWorkspaceFolder());
-  ui.notepadLocateBtn?.addEventListener('click', () => void locateActiveItemInTree());
-  ui.notepadQuickCreateBtn?.addEventListener('click', () => void createNewNoteInstant(state.notepadRootDirectory));
+  ui.notepadLocateBtn?.addEventListener('click', () => void locateItemInTree());
 
   let titleEnterPending = false;
   ui.notepadTitle?.addEventListener('keydown', (event) => {
@@ -1451,13 +1302,26 @@ export function bindNotepadEvents(): void {
       if (!childrenEl) return;
 
       const key = norm(folderPath);
+      const scroller = ui.sideScroll || document.getElementById('sideScroll');
+      const cushion = document.getElementById('sideScrollCushion');
       if (expandedFolders.has(key)) {
+        const prevScrollTop = scroller ? scroller.scrollTop : 0;
+        const prevCushionH = cushion ? (parseFloat(cushion.style.height) || 0) : 0;
         expandedFolders.delete(key);
         syncExpandedFoldersToState();
         childrenEl.hidden = true;
         folderWrap?.classList.remove('is-expanded');
         chevronEl?.classList.remove('is-expanded');
+        if (scroller && cushion && prevScrollTop > 0) {
+          const contentHeight = scroller.scrollHeight - prevCushionH;
+          const neededCushion = (scroller.clientHeight + prevScrollTop) - contentHeight;
+          if (neededCushion > 0.5) {
+            cushion.style.height = `${Math.ceil(neededCushion)}px`;
+            scroller.scrollTop = prevScrollTop;
+          }
+        }
       } else {
+        const prevCushionH = cushion ? (parseFloat(cushion.style.height) || 0) : 0;
         expandedFolders.add(key);
         syncExpandedFoldersToState();
         childrenEl.hidden = false;
@@ -1465,6 +1329,11 @@ export function bindNotepadEvents(): void {
         chevronEl?.classList.add('is-expanded');
         const depth = Number(folderWrap?.dataset.depth || 0) + 1;
         await loadTreeChildren(folderPath, childrenEl, depth);
+        if (cushion && prevCushionH > 0) {
+          const addedH = childrenEl.offsetHeight;
+          const nextH = Math.max(0, prevCushionH - addedH);
+          cushion.style.height = nextH > 0.5 ? `${Math.ceil(nextH)}px` : '';
+        }
       }
       return;
     }
@@ -1755,6 +1624,8 @@ export function bindNotepadEvents(): void {
     }
   });
 
+  const quickNoteFolderPicker = createQuickNoteFolderPicker((msg) => mainController?.showToast(msg));
+
   const openTreeContextMenu = (event: MouseEvent, target: TreeMenuTarget): void => {
     event.preventDefault();
     event.stopPropagation();
@@ -1763,7 +1634,6 @@ export function bindNotepadEvents(): void {
     const isRoot = !!target.isRoot;
     const { isFolder, isAlbum, path: targetPath, batchItems } = target;
     const isBatch = !isRoot && Array.isArray(batchItems) && batchItems.length > 1;
-    treeMenuTarget = target;
 
     const copyTargetPath = async (): Promise<void> => {
       if (!state.notepadRootDirectory) return;
@@ -1793,10 +1663,18 @@ export function bindNotepadEvents(): void {
     };
 
     const itemsById: Record<string, ContextMenuItem | null> = {};
+    let nativeTagsSubmenu: NativeMenuActionInput | null = null;
 
     if (isBatch) {
       const allNotes = batchItems.every((e) => !e.isFolder && !e.isAlbum);
       if (allNotes) {
+        const notePaths = batchItems.map((e) => e.path);
+        nativeTagsSubmenu = buildNoteTagsNativeSubmenu(notePaths, { saveNotepadNow, refreshNotepadTree });
+        itemsById.tags = {
+          type: 'action',
+          label: t('notepad.menuTags'),
+          onSelect: () => {}
+        };
         const allPinned = batchItems.every((e) => isNotePinned(e.path));
         itemsById.pin = {
           type: 'action',
@@ -1842,6 +1720,12 @@ export function bindNotepadEvents(): void {
         };
       }
       if (!isRoot && !isFolder) {
+        nativeTagsSubmenu = buildNoteTagsNativeSubmenu([targetPath], { saveNotepadNow, refreshNotepadTree });
+        itemsById.tags = {
+          type: 'action',
+          label: t('notepad.menuTags'),
+          onSelect: () => {}
+        };
         itemsById.pin = {
           type: 'action',
           label: isNotePinned(targetPath) ? t('notepad.menuUnpin') : t('notepad.menuPin'),
@@ -1886,7 +1770,7 @@ export function bindNotepadEvents(): void {
         itemsById.quickNoteFolder = {
           type: 'action',
           label: t('notepad.menuQuickNoteFolder'),
-          onSelect: () => { void openQuickNoteFolderPicker(); }
+          onSelect: () => { void quickNoteFolderPicker.open(); }
         };
       }
       itemsById.copyPath = {
@@ -1918,8 +1802,75 @@ export function bindNotepadEvents(): void {
       }
     }
 
-    showContextMenu(event.clientX, event.clientY, applyContextMenuLayout('notepadTree', itemsById));
+    const laidOut = applyContextMenuLayout('notepadTree', itemsById);
+    const toNative = (list: readonly ContextMenuItem[]): NativeMenuActionInput[] => {
+      const out: NativeMenuActionInput[] = [];
+      for (const item of list) {
+        if (item.type === 'separator') {
+          out.push({ type: 'separator' });
+          continue;
+        }
+        if (nativeTagsSubmenu && item === itemsById.tags) {
+          out.push(nativeTagsSubmenu);
+          continue;
+        }
+        if (item.type === 'action') {
+          out.push({
+            type: 'action',
+            label: item.label,
+            disabled: item.disabled,
+            danger: item.danger,
+            onSelect: item.onSelect
+          });
+        } else if (item.type === 'toggle' || item.type === 'radio') {
+          out.push({
+            type: 'action',
+            label: item.label,
+            disabled: item.disabled,
+            checked: item.checked,
+            onSelect: item.onSelect
+          });
+        } else if (item.type === 'submenu') {
+          out.push({
+            type: 'submenu',
+            label: item.label,
+            items: toNative(item.items)
+          });
+        }
+      }
+      return out;
+    };
+
+    if (!showNativeContextMenu(toNative(laidOut))) {
+      showContextMenu(event.clientX, event.clientY, laidOut);
+    }
   };
+
+  bindNoteTagSectionEvents({
+    saveNotepadNow,
+    refreshNotepadTree,
+    onFilterCleared: async () => {
+      if (state.notepadLastNotePath || (state.view === 'pictures' && state.albumPath)) {
+        await locateItemInTree();
+      } else {
+        await refreshNotepadTree();
+      }
+    }
+  });
+
+  const scrollerForCushion = ui.sideScroll || document.getElementById('sideScroll');
+  scrollerForCushion?.addEventListener('scroll', () => {
+    const cushion = document.getElementById('sideScrollCushion');
+    if (!cushion) return;
+    const curH = parseFloat(cushion.style.height) || 0;
+    if (curH <= 0) return;
+    const contentH = scrollerForCushion.scrollHeight - curH;
+    const needed = Math.max(0, (scrollerForCushion.clientHeight + scrollerForCushion.scrollTop) - contentH);
+    const nextH = Math.min(curH, needed);
+    cushion.style.height = nextH > 0.5 ? `${Math.ceil(nextH)}px` : '';
+  }, { passive: true });
+
+  bindNoteScrollListeners(() => ({ left: activeLeftNotePath, right: activeRightNotePath }));
 
   ui.notepadRootRow?.addEventListener('contextmenu', (event) => {
     if (!state.notepadRootDirectory) return;
@@ -1969,261 +1920,57 @@ export function bindNotepadEvents(): void {
     });
   });
 
-  ui.npMenuPopout?.addEventListener('click', async () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (!target || (target.isFolder && !target.isAlbum)) return;
-    await saveNotepadNow();
-    await bridge.notepadOpenPopup(state.notepadRootDirectory, target.path);
-  });
+  if (ui.notepadPaneSplitter && ui.notepadPanes && ui.notepadPrimaryPane) {
+    const splitter = ui.notepadPaneSplitter;
+    const panes = ui.notepadPanes;
+    const primaryPane = ui.notepadPrimaryPane;
+    let dragging = false;
+    let startX = 0;
+    let startLeftW = 0;
+    let totalW = 0;
 
-  ui.npMenuPin?.addEventListener('click', async () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (!target) return;
-    if (target.batchItems && target.batchItems.length > 1) {
-      const notes = target.batchItems.filter((e) => !e.isFolder && !e.isAlbum);
-      if (notes.length === 0) return;
-      const shouldUnpin = notes.every((e) => isNotePinned(e.path));
-      for (const n of notes) {
-        const key = norm(n.path);
-        const parentKey = normParent(n.path);
-        if (!key || !parentKey) continue;
-        const list = [...getPinnedList(parentKey)];
-        const idx = list.indexOf(key);
-        if (shouldUnpin && idx >= 0) {
-          list.splice(idx, 1);
-          setPinnedList(parentKey, list);
-        } else if (!shouldUnpin && idx < 0) {
-          list.push(key);
-          setPinnedList(parentKey, list);
-        }
-      }
-      await saveNow();
-      await refreshNotepadTree();
-      return;
-    }
-    if (target.isFolder) return;
-    await togglePinNote(target.path);
-  });
+    const applyRatio = (ratio: number): void => {
+      const clamped = Math.round(Math.max(0.2, Math.min(0.8, ratio)) * 10000) / 10000;
+      state.notepadSplitRatio = clamped;
+      panes.style.setProperty('--notepad-split-ratio', String(clamped));
+    };
 
-  ui.npMenuNewLinkedNote?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && !target.isFolder) void createNewLinkedNote(target.path);
-  });
-
-  ui.npMenuUnlink?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && !target.isFolder) void unlinkNoteAndRefresh(target.path);
-  });
-
-  ui.npMenuCopyPath?.addEventListener('click', async () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (!target || !state.notepadRootDirectory) return;
-    try {
-      const raw = await bridge.notepadGetCopyPath(state.notepadRootDirectory, target.path);
-      const res = JSON.parse(raw || '{}') as NotepadPathResponse;
-      if (!res.ok || !res.path) {
-        mainController?.showToast(t('notepad.copyFailed'));
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(res.path);
-      } catch {
-        const ta = document.createElement('textarea');
-        ta.value = res.path;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-      mainController?.showToast(t('notepad.copiedPath'));
-    } catch {
-      mainController?.showToast(t('notepad.copyFailed'));
-    }
-  });
-
-  ui.npMenuNewNote?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && target.isFolder) void createNewNoteInstant(target.path);
-  });
-
-  ui.npMenuCopyToNewNote?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && target.isFolder && !target.isAlbum) void createNewNoteFromClipboard(target.path);
-  });
-
-  // Quick Note Folder Picker Modal
-  const qnFolderModal = document.getElementById('quickNoteFolderModal');
-  const qnFolderInput = document.getElementById('qnFolderInput') as HTMLInputElement | null;
-  const qnFolderList = document.getElementById('qnFolderList');
-  let qnAllFolders: NotepadFolderEntry[] = [];
-  let qnFilteredFolders: NotepadFolderEntry[] = [];
-  let qnActiveIdx = 0;
-
-  const closeQuickNoteFolderPicker = (): void => {
-    popModal('quick-note-folder', 'programmatic');
-  };
-
-  const renderQuickNoteFolderList = (): void => {
-    if (!qnFolderList) return;
-    if (qnFilteredFolders.length === 0) {
-      qnFolderList.innerHTML = `<div class="palette-empty">${esc(t('notepad.quickNoteNoFolders'))}</div>`;
-      return;
-    }
-    const currentEffective = state.quickNoteFolder || state.notepadRootDirectory;
-    qnActiveIdx = Math.max(0, Math.min(qnActiveIdx, qnFilteredFolders.length - 1));
-    qnFolderList.innerHTML = qnFilteredFolders.map((item, idx) => {
-      const active = idx === qnActiveIdx ? ' active' : '';
-      const isCurrent = samePath(item.path, currentEffective);
-      const badge = isCurrent ? `<span class="palette-item-badge">${esc(t('notepad.quickNoteFolderCurrent'))}</span>` : '';
-      const subText = item.depth === 0 ? t('notepad.quickNoteRootLabel') : item.relPath;
-      const sub = subText ? `<span class="palette-item-sub">${esc(subText)}</span>` : '';
-      const indent = item.depth > 0 && !qnFolderInput?.value.trim()
-        ? `<span class="qn-folder-item-indent" style="width:${Math.min(item.depth, 6) * 14}px"></span>`
-        : '';
-      return `<button type="button" class="palette-item${active}" data-qn-folder-idx="${idx}">
-        ${indent}
-        <span class="palette-item-main">
-          <span class="palette-item-title">${esc(item.name)}</span>
-          ${sub}
-        </span>
-        ${badge}
-      </button>`;
-    }).join('');
-    const activeEl = qnFolderList.querySelector('.palette-item.active');
-    activeEl?.scrollIntoView({ block: 'nearest' });
-  };
-
-  const filterQuickNoteFolders = (): void => {
-    const q = (qnFolderInput?.value || '').trim().toLowerCase();
-    if (!q) {
-      qnFilteredFolders = [...qnAllFolders];
-    } else {
-      qnFilteredFolders = qnAllFolders.filter((f) =>
-        f.name.toLowerCase().includes(q) || f.relPath.toLowerCase().includes(q)
-      );
-    }
-    qnActiveIdx = 0;
-    renderQuickNoteFolderList();
-  };
-
-  const selectQuickNoteFolderAt = async (idx: number): Promise<void> => {
-    const chosen = qnFilteredFolders[idx];
-    if (!chosen || !state.notepadRootDirectory) return;
-    state.quickNoteFolder = samePath(chosen.path, state.notepadRootDirectory) ? '' : chosen.path;
-    await saveNow();
-    closeQuickNoteFolderPicker();
-    mainController?.showToast(t('notepad.quickNoteFolderSet', { name: chosen.name }));
-  };
-
-  const openQuickNoteFolderPicker = async (): Promise<void> => {
-    if (!state.notepadRootDirectory || !qnFolderModal || !qnFolderInput || !qnFolderList) return;
-    qnFolderInput.value = '';
-    qnAllFolders = [];
-    qnFilteredFolders = [];
-    qnActiveIdx = 0;
-    qnFolderModal.hidden = false;
-    pushModal({
-      id: 'quick-note-folder',
-      element: qnFolderModal,
-      onClose: () => {
-        qnFolderModal.hidden = true;
-      }
+    splitter.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || splitter.hidden) return;
+      event.preventDefault();
+      totalW = panes.getBoundingClientRect().width;
+      if (totalW <= 0) return;
+      startLeftW = primaryPane.getBoundingClientRect().width;
+      startX = event.clientX;
+      dragging = true;
+      splitter.classList.add('dragging');
+      document.body.classList.add('is-col-resizing');
+      splitter.setPointerCapture(event.pointerId);
     });
-    try {
-      const raw = await bridge.notepadListAllFolders(state.notepadRootDirectory);
-      const res = JSON.parse(raw || '{}') as NotepadFolderListResponse;
-      qnAllFolders = res.ok && Array.isArray(res.folders) ? res.folders : [];
-    } catch {
-      qnAllFolders = [];
-    }
-    qnFilteredFolders = [...qnAllFolders];
-    const currentEffective = state.quickNoteFolder || state.notepadRootDirectory;
-    const curIdx = qnFilteredFolders.findIndex((f) => samePath(f.path, currentEffective));
-    qnActiveIdx = curIdx >= 0 ? curIdx : 0;
-    renderQuickNoteFolderList();
-    qnFolderInput.focus();
-  };
 
-  qnFolderInput?.addEventListener('input', () => filterQuickNoteFolders());
-  qnFolderInput?.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      if (qnFilteredFolders.length > 0) {
-        qnActiveIdx = (qnActiveIdx + 1) % qnFilteredFolders.length;
-        renderQuickNoteFolderList();
-      }
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (qnFilteredFolders.length > 0) {
-        qnActiveIdx = (qnActiveIdx - 1 + qnFilteredFolders.length) % qnFilteredFolders.length;
-        renderQuickNoteFolderList();
-      }
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      void selectQuickNoteFolderAt(qnActiveIdx);
-    }
-  });
-  qnFolderList?.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const btn = target?.closest<HTMLElement>('[data-qn-folder-idx]');
-    if (!btn) return;
-    const idx = Number(btn.dataset.qnFolderIdx);
-    if (Number.isFinite(idx)) void selectQuickNoteFolderAt(idx);
-  });
-  qnFolderModal?.addEventListener('mousedown', (event) => {
-    if (event.target === qnFolderModal) closeQuickNoteFolderPicker();
-  });
+    splitter.addEventListener('pointermove', (event) => {
+      if (!dragging || totalW <= 0) return;
+      const dx = event.clientX - startX;
+      const minPaneW = Math.min(200, totalW * 0.25);
+      const nextLeftW = Math.max(minPaneW, Math.min(totalW - minPaneW, startLeftW + dx));
+      applyRatio(nextLeftW / totalW);
+    });
 
-  ui.npMenuQuickNoteFolder?.addEventListener('click', () => {
-    hideNotepadTreeMenu();
-    void openQuickNoteFolderPicker();
-  });
+    const endDrag = (): void => {
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove('dragging');
+      document.body.classList.remove('is-col-resizing');
+      scheduleSave();
+    };
 
-  ui.npMenuNewFolder?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && target.isFolder && !target.isAlbum) promptNewFolder(target.path);
-  });
-
-  ui.npMenuNewAlbum?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && target.isFolder && !target.isAlbum) promptNewAlbum(target.path);
-  });
-
-  ui.npMenuReveal?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && state.notepadRootDirectory) {
-      bridge.notepadOpenFolder(state.notepadRootDirectory, target.path).then(() => {}, () => {});
-    }
-  });
-
-  ui.npMenuRename?.addEventListener('click', () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (target && !target.isRoot) promptRenameTarget(target.path, target.name, target.isFolder, !!target.isAlbum);
-  });
-
-  ui.npMenuDelete?.addEventListener('click', async () => {
-    const target = treeMenuTarget;
-    hideNotepadTreeMenu();
-    if (!target || target.isRoot) return;
-    if (target.batchItems && target.batchItems.length > 1) {
-      await deleteTargetsBatch(target.batchItems);
-      return;
-    }
-    await deleteTarget(target.path, target.isFolder);
-  });
+    splitter.addEventListener('pointerup', endDrag);
+    splitter.addEventListener('pointercancel', endDrag);
+    splitter.addEventListener('dblclick', () => {
+      applyRatio(0.5);
+      scheduleSave();
+    });
+  }
 
   ui.viewNotepad?.addEventListener('dragover', (event) => {
     event.preventDefault();

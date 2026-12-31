@@ -25,10 +25,11 @@
   --radius: 10px;
   --sidebar-w: 220px;
   --bottom-h: 76px;
-  --font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --code-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --editor-font-size: 15px;
-  --editor-line-height: 1.7;
+  --editor-line-height: 1.55;
+  --editor-paragraph-spacing: 0.35em;
   --editor-letter-spacing: 0.01em;
   --tab-w: 2em;
   color-scheme: light;
@@ -101,8 +102,42 @@ button:disabled { cursor: default; }
   border-left: 1px solid var(--line);
 }
 
-.app.sidebar-hidden .sidebar {
+.app.sidebar-hidden .sidebar,
+.app.sidebar-hidden .sidebar-splitter {
   display: none;
+}
+
+.sidebar-splitter {
+  width: 8px;
+  margin: 0 -4px;
+  flex: 0 0 auto;
+  cursor: col-resize;
+  position: relative;
+  z-index: 10;
+  touch-action: none;
+}
+
+.sidebar-splitter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background 0.12s ease;
+}
+
+.sidebar-splitter:hover::after,
+.sidebar-splitter.dragging::after {
+  background: var(--accent);
+}
+
+body.is-col-resizing,
+body.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .app.notepad-window-mode .nav,

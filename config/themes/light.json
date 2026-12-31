@@ -1,45 +1,56 @@
 {
   "id": "light",
   "name": "Light",
-  "labels": {
-    "zh-CN": "浅色（默认）",
-    "en": "Light (Default)",
-    "ja": "ライト（デフォルト）"
-  },
   "colorScheme": "light",
+  "mermaidTheme": "default",
   "titleBar": {
     "background": "#FFFFFF",
     "border": "#E6E8EC",
     "foreground": "#1C1D21",
     "divider": "#D6DAE2",
-    "hover": "#0F000000",
-    "pressed": "#1C000000"
+    "hover": "rgba(0, 0, 0, 0.06)",
+    "pressed": "rgba(0, 0, 0, 0.11)"
   },
-  "colors": {
-    "--bg": "#EBEEF2",
-    "--surface": "#FFFFFF",
-    "--surface-subtle": "#F4F6F9",
-    "--code-bg": "#F2F4F8",
-    "--code-border": "#E2E6EE",
-    "--sidebar": "#FFFFFF",
-    "--sidebar-text": "#1C1D21",
-    "--line": "#E0E4EB",
-    "--line-strong": "#CFD5DF",
-    "--text": "#1C1D21",
-    "--muted": "#6B707A",
-    "--accent": "#C25252",
-    "--accent-hover": "#AE4343",
-    "--select": "#F1E8E8",
-    "--hover": "rgba(28, 29, 33, 0.05)",
-    "--active": "rgba(28, 29, 33, 0.09)",
-    "--dragover": "#F9F3F3",
-    "--indent-guide": "rgba(28, 29, 33, 0.11)",
-    "--tree-guide": "rgba(28, 29, 33, 0.14)",
-    "--shadow": "0 12px 32px rgba(20, 22, 26, 0.14)",
-    "--backdrop": "rgba(18, 20, 24, 0.36)",
-    "--palette-bg": "#FFFFFF",
-    "--palette-border": "#DDE1E7",
-    "--palette-active": "#F1F3F7",
-    "--danger": "#C8464C"
+  "surfaces": {
+    "background": "#EBEEF2",
+    "surface": "#FFFFFF",
+    "surfaceSubtle": "#F4F6F9",
+    "line": "#E0E4EB",
+    "lineStrong": "#CFD5DF"
+  },
+  "sidebar": {
+    "background": "#FFFFFF",
+    "text": "#1C1D21",
+    "treeGuide": "rgba(28, 29, 33, 0.14)"
+  },
+  "editor": {
+    "text": "#1C1D21",
+    "mutedText": "#6B707A",
+    "fontFamily": "\"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+    "codeFontFamily": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    "fontSize": "15px",
+    "lineHeight": "1.55",
+    "paragraphSpacing": "0.35em",
+    "letterSpacing": "0.01em",
+    "tabWidth": "2em",
+    "codeBackground": "#F2F4F8",
+    "codeBorder": "#E2E6EE",
+    "indentGuide": "rgba(28, 29, 33, 0.11)"
+  },
+  "interactive": {
+    "accent": "#C25252",
+    "accentHover": "#AE4343",
+    "danger": "#C8464C",
+    "select": "#F1E8E8",
+    "hover": "rgba(28, 29, 33, 0.05)",
+    "active": "rgba(28, 29, 33, 0.09)",
+    "dragover": "#F9F3F3"
+  },
+  "overlay": {
+    "paletteBackground": "#FFFFFF",
+    "paletteBorder": "#DDE1E7",
+    "paletteActive": "#F1F3F7",
+    "backdrop": "rgba(18, 20, 24, 0.36)",
+    "shadow": "0 12px 32px rgba(20, 22, 26, 0.14)"
   }
 }
